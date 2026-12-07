@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>GeoToon-3D 地理沙盘 — Interactive 3D Geography Sandbox</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #dbeafe;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    #viewport-container {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+    .cartoon-panel {
+      background: rgba(255, 255, 255, 0.94);
+      border: 2px solid #0f172a;
+      box-shadow: 4px 4px 0px #0f172a;
+      backdrop-filter: blur(8px);
+    }
+    .cartoon-btn {
+      border: 2px solid #0f172a;
+      box-shadow: 2px 2px 0px #0f172a;
+      transition: transform 0.1s ease, box-shadow 0.1s ease, background-color 0.15s ease;
+    }
+    .cartoon-btn:hover {
+      transform: translate(-1px, -1px);
+      box-shadow: 3px 3px 0px #0f172a;
+    }
+    .cartoon-btn:active {
+      transform: translate(1px, 1px);
+      box-shadow: 1px 1px 0px #0f172a;
+    }
+    .cartoon-btn.active {
+      background-color: #facc15;
+      color: #0f172a;
+      font-weight: 700;
+    }
+    input[type="range"] {
+      accent-color: #0f172a;
+      cursor: pointer;
+    }
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+  </style>
+</head>
+<body class="text-slate-900">
+<!-- 3D Viewport -->
+  <div id="viewport-container"></div>
+
+  <!-- 3D Pin Floating Labels Overlay -->
+  <div id="pin-labels-layer" class="fixed inset-0 z-10 pointer-events-none overflow-hidden"></div>
+
+  <!-- 9:16 Portrait Recording Frame Overlay -->
+  <div id="portrait-frame-overlay" class="fixed inset-0 z-15 pointer-events-none hidden flex items-center justify-center">
+    <div class="flex-1 h-full bg-slate-950/60"></div>
+    <div class="h-full aspect-[9/16] border-x-2 border-dashed border-amber-400 relative shrink-0">
+      <span class="absolute top-2 left-1/2 -translate-x-1/2 bg-amber-400 text-slate-900 text-[10px] font-bold px-2 py-0.5 rounded-full">9:16 竖屏录屏安全框</span>
+    </div>
+    <div class="flex-1 h-full bg-slate-950/60"></div>
+  </div>
+
+  <!-- Exit Clean Recording Mode Floating Pill -->
+  <button id="btn-exit-clean" class="hidden fixed bottom-3 right-3 z-50 bg-slate-900/75 hover:bg-slate-900 text-white text-xs font-semibold px-3 py-1.5 rounded-full border border-white/30 backdrop-blur">
+    👁️ 退出纯净录屏 (H)
+  </button>
+
+  <!-- Top Toolbar -->
+  <header class="fixed top-3 left-3 right-3 z-30 flex items-center justify-between gap-2 pointer-events-none">
+    <!-- Brand + Tool Modes + Window Toggles (single scrollable row) -->
+    <div class="cartoon-panel rounded-xl px-2 py-1.5 flex items-center gap-1 pointer-events-auto overflow-x-auto no-scrollbar max-w-full">
+      <div class="flex items-center gap-1.5 pr-2 border-r-2 border-slate-200 shrink-0">
+        <span class="text-lg leading-none">🌍</span>
+        <span class="font-bold text-sm tracking-tight hidden 2xl:inline">GeoToon-3D</span>
+      </div>
+
+      <div class="flex items-center gap-1 shrink-0" role="group" aria-label="编辑工具">
+        <button id="tool-orbit" class="cartoon-btn rounded-lg px-1.5 py-1 text-[11px] font-semibold bg-white flex items-center gap-1" title="旋转视角 (右键也可旋转)">
+          <span>👆</span><span class="hidden md:inline">旋转</span>
+        </button>
+        <button id="tool-raise" class="cartoon-btn active rounded-lg px-1.5 py-1 text-[11px] font-semibold bg-white flex items-center gap-1" title="隆起地形">
+          <span>⛰️</span><span>隆起</span>
+        </button>
+        <button id="tool-lower" class="cartoon-btn rounded-lg px-1.5 py-1 text-[11px] font-semibold bg-white flex items-center gap-1" title="下陷地形">
+          <span>🕳️</span><span>下陷</span>
+        </button>
+        <button id="tool-smooth" class="cartoon-btn rounded-lg px-1.5 py-1 text-[11px] font-semibold bg-white flex items-center gap-1" title="平滑地形">
+          <span>〰️</span><span>平滑</span>
+        </button>
+        <button id="tool-flatten" class="cartoon-btn rounded-lg px-1.5 py-1 text-[11px] font-semibold bg-white flex items-center gap-1" title="夷平地形">
+          <span>📏</span><span>夷平</span>
+        </button>
+        <button id="tool-plant" class="cartoon-btn rounded-lg px-1.5 py-1 text-[11px] font-semibold bg-white flex items-center gap-1" title="种植植被 (减少水土流失)">
+          <span>🌲</span><span>植树</span>
+        </button>
+        <button id="tool-clear-veg" class="cartoon-btn rounded-lg px-1.5 py-1 text-[11px] font-semibold bg-white flex items-center gap-1" title="砍伐/清除植被">
+          <span>🪓</span><span>砍伐</span>
+        </button>
+        <button id="tool-rain" class="cartoon-btn rounded-lg px-1.5 py-1 text-[11px] font-semibold bg-white flex items-center gap-1" title="在地形上持续生成水流">
+          <span>💧</span><span>生成水</span>
+        </button>
+      </div>
+
+      <div class="pl-1.5 border-l-2 border-slate-200 flex items-center gap-1 shrink-0">
+        <button id="btn-undo" class="cartoon-btn rounded-lg px-1.5 py-1 text-[11px] font-semibold bg-white disabled:opacity-40" title="撤销上一步">
+          ↩️ <span class="hidden md:inline">撤销</span>
+        </button>
+        <button id="btn-random" class="cartoon-btn rounded-lg px-1.5 py-1 text-[11px] font-bold bg-emerald-300 hover:bg-emerald-400" title="随机生成新地形">
+          🎲 <span class="hidden sm:inline">随机</span>
+        </button>
+      </div>
+
+      <div class="pl-1.5 border-l-2 border-slate-200 flex items-center gap-1 shrink-0">
+        <button id="btn-top-wind" class="cartoon-btn active rounded-lg px-1.5 py-1 text-[11px] font-semibold bg-white flex items-center gap-1" title="大地图显示/隐藏季风流向">
+          <span>🌬️</span><span class="hidden sm:inline">季风</span>
+        </button>
+        <button id="btn-top-wind-dir" class="cartoon-btn rounded-lg px-1.5 py-1 text-[11px] font-semibold bg-sky-100 hover:bg-sky-200 flex items-center gap-1" title="点击切换季风风向">
+          <span>🧭</span><span id="top-wind-dir-label">东南风</span>
+        </button>
+        <button id="btn-top-clouds" class="cartoon-btn active rounded-lg px-1.5 py-1 text-[11px] font-semibold bg-white flex items-center gap-1" title="显示/隐藏 3D 卡通云层">
+          <span>☁️</span><span class="hidden lg:inline">云层</span>
+        </button>
+        <button id="btn-top-rain-anim" class="cartoon-btn active rounded-lg px-1.5 py-1 text-[11px] font-semibold bg-white flex items-center gap-1" title="显示/隐藏 3D 降水动画">
+          <span>☔</span><span class="hidden lg:inline">降雨</span>
+        </button>
+        <button id="btn-top-precip" class="cartoon-btn rounded-lg px-1.5 py-1 text-[11px] font-semibold bg-white flex items-center gap-1" title="大地图显示/隐藏降水量与等降水量线">
+          <span>🌧️</span><span class="hidden sm:inline">降水量</span>
+        </button>
+        <button id="btn-top-rivers" class="cartoon-btn active rounded-lg px-1.5 py-1 text-[11px] font-semibold bg-white flex items-center gap-1" title="大地图显示/隐藏河流与湖泊">
+          <span>🏞️</span><span class="hidden sm:inline">河湖</span>
+        </button>
+        <button id="btn-top-erosion" class="cartoon-btn rounded-lg px-1.5 py-1 text-[11px] font-semibold bg-white flex items-center gap-1" title="开启/暂停实时水土流失模拟">
+          <span>🌊</span><span class="hidden sm:inline">水土流失</span>
+        </button>
+        <button id="btn-top-timescale" class="cartoon-btn rounded-lg px-1.5 py-1 text-[11px] font-bold bg-amber-100 hover:bg-amber-200 flex items-center gap-1" title="点击切换模拟时间倍率">
+          <span>⏱️</span><span id="top-timescale-label">1x</span>
+        </button>
+      </div>
+
+      <div class="pl-1.5 border-l-2 border-slate-200 flex items-center gap-1 shrink-0">
+        <button id="btn-toggle-settings" class="cartoon-btn active rounded-lg px-1.5 py-1 text-[11px] font-semibold bg-white flex items-center gap-1" title="显示/隐藏左侧参数面板">
+          <span>⚙️</span><span class="hidden sm:inline">参数</span>
+        </button>
+        <button id="btn-toggle-2d" class="cartoon-btn active rounded-lg px-1.5 py-1 text-[11px] font-semibold bg-white flex items-center gap-1" title="显示/隐藏右侧总地图">
+          <span>🗺️</span><span class="hidden sm:inline">总地图</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Left Control Panel (Terrain & Contour Settings) -->
+  <aside id="settings-panel" class="fixed top-16 left-3 z-20 w-60 sm:w-64 max-w-[calc(100vw-1.5rem)] max-h-[calc(100vh-7.25rem)] overflow-y-auto cartoon-panel rounded-xl p-3 space-y-3 transition-all duration-200">
+    <!-- Preset Selector -->
+    <div>
+      <div class="flex items-center justify-between gap-1 mb-1.5">
+        <span class="text-xs font-bold uppercase tracking-wider text-slate-600">地貌预设</span>
+        <div class="flex items-center gap-1">
+          <span id="seed-label" class="text-[11px] font-mono bg-slate-100 px-1.5 py-0.5 rounded border border-slate-300">Seed: 42</span>
+          <button id="btn-close-settings" class="cartoon-btn rounded-md w-5 h-5 flex items-center justify-center text-[11px] font-bold bg-slate-100 hover:bg-rose-200" title="收起参数面板">✕</button>
+        </div>
+      </div>
+      <div class="grid grid-cols-2 gap-1.5">
+        <button data-preset="archipelago" class="preset-btn cartoon-btn active rounded-lg py-1 px-1.5 text-[11px] bg-white font-semibold">🏝️ 群岛山脉</button>
+        <button data-preset="volcano" class="preset-btn cartoon-btn rounded-lg py-1 px-1.5 text-[11px] bg-white font-semibold">🌋 孤峰火山</button>
+        <button data-preset="canyon" class="preset-btn cartoon-btn rounded-lg py-1 px-1.5 text-[11px] bg-white font-semibold">🏜️ 峡谷盆地</button>
+        <button data-preset="hills" class="preset-btn cartoon-btn rounded-lg py-1 px-1.5 text-[11px] bg-white font-semibold">🌿 丘陵平原</button>
+        <button data-preset="corridor" class="preset-btn cartoon-btn rounded-lg py-1 px-1.5 text-[11px] bg-white font-semibold">🏔️ 河西走廊</button>
+        <button data-preset="rift" class="preset-btn cartoon-btn rounded-lg py-1 px-1.5 text-[11px] bg-white font-semibold">⚡ 东非裂谷</button>
+      </div>
+    </div>
+
+    <!-- Brush Settings -->
+    <div class="pt-2 border-t-2 border-slate-200 space-y-2">
+      <div class="flex items-center justify-between text-xs">
+        <span class="font-bold text-slate-700">笔刷半径</span>
+        <span id="val-radius" class="font-mono font-semibold">6.0</span>
+      </div>
+      <input id="slider-radius" type="range" min="2" max="16" step="0.5" value="6" class="w-full h-1.5 bg-slate-200 rounded-lg" />
+
+      <div class="flex items-center justify-between text-xs">
+        <span class="font-bold text-slate-700">笔刷强度</span>
+        <span id="val-strength" class="font-mono font-semibold">0.45</span>
+      </div>
+      <input id="slider-strength" type="range" min="0.1" max="1.2" step="0.05" value="0.45" class="w-full h-1.5 bg-slate-200 rounded-lg" />
+    </div>
+
+    <!-- Contour & Sea Level Settings -->
+    <div class="pt-2 border-t-2 border-slate-200 space-y-2">
+      <div class="flex items-center justify-between">
+        <label for="chk-3d-contours" class="text-xs font-bold text-slate-700 cursor-pointer flex items-center gap-1.5">
+          <input id="chk-3d-contours" type="checkbox" checked class="w-3.5 h-3.5 accent-slate-900 rounded cursor-pointer" />
+          3D 表面等高线
+        </label>
+        <label for="chk-water" class="text-xs font-bold text-slate-700 cursor-pointer flex items-center gap-1.5">
+          <input id="chk-water" type="checkbox" checked class="w-3.5 h-3.5 accent-slate-900 rounded cursor-pointer" />
+          海平面
+        </label>
+      </div>
+
+      <div class="flex items-center justify-between text-xs">
+        <span class="font-bold text-slate-700">等高距</span>
+        <span id="val-interval" class="font-mono font-semibold">10 m</span>
+      </div>
+      <input id="slider-interval" type="range" min="4" max="30" step="2" value="10" class="w-full h-1.5 bg-slate-200 rounded-lg" />
+
+      <div class="flex items-center justify-between text-xs">
+        <span class="font-bold text-slate-700">海平面高度</span>
+        <span id="val-sea" class="font-mono font-semibold">0 m</span>
+      </div>
+      <input id="slider-sea" type="range" min="-20" max="40" step="2" value="0" class="w-full h-1.5 bg-slate-200 rounded-lg" />
+
+      <div class="flex items-center justify-between text-xs">
+        <span class="font-bold text-rose-700">🌡️ 全球气温</span>
+        <span id="val-temp" class="font-mono font-semibold text-rose-700">18°C</span>
+      </div>
+      <input id="slider-temp" type="range" min="-8" max="34" step="1" value="18" class="w-full h-1.5 bg-slate-200 rounded-lg" />
+
+      <div class="flex items-center justify-between text-xs">
+        <span class="font-bold text-slate-700">雪线高度</span>
+        <span id="val-snow" class="font-mono font-semibold">68 m</span>
+      </div>
+      <input id="slider-snow" type="range" min="10" max="105" step="2" value="68" class="w-full h-1.5 bg-slate-200 rounded-lg" />
+
+      <div class="flex items-center justify-between text-xs">
+        <span class="font-bold text-cyan-700">❄️ 冰雪融水速率</span>
+        <span id="val-melt" class="font-mono font-semibold text-cyan-700">1.0x</span>
+      </div>
+      <input id="slider-melt" type="range" min="0" max="2.5" step="0.1" value="1.0" class="w-full h-1.5 bg-slate-200 rounded-lg" />
+    </div>
+
+    <!-- Monsoon & Precipitation Settings -->
+    <div class="pt-2 border-t-2 border-slate-200 space-y-2">
+      <div class="grid grid-cols-2 gap-y-1.5 gap-x-1">
+        <label for="chk-wind-anim" class="text-xs font-bold text-slate-700 cursor-pointer flex items-center gap-1">
+          <input id="chk-wind-anim" type="checkbox" checked class="w-3.5 h-3.5 accent-slate-900 rounded cursor-pointer" />
+          🌬️ 季风粒子
+        </label>
+        <label for="chk-3d-precip" class="text-xs font-bold text-slate-700 cursor-pointer flex items-center gap-1">
+          <input id="chk-3d-precip" type="checkbox" class="w-3.5 h-3.5 accent-slate-900 rounded cursor-pointer" />
+          3D 降水分布
+        </label>
+        <label for="chk-clouds" class="text-xs font-bold text-slate-700 cursor-pointer flex items-center gap-1">
+          <input id="chk-clouds" type="checkbox" checked class="w-3.5 h-3.5 accent-slate-900 rounded cursor-pointer" />
+          ☁️ 3D 云层
+        </label>
+        <label for="chk-rain-anim" class="text-xs font-bold text-slate-700 cursor-pointer flex items-center gap-1">
+          <input id="chk-rain-anim" type="checkbox" checked class="w-3.5 h-3.5 accent-slate-900 rounded cursor-pointer" />
+          ☔ 降水动画
+        </label>
+      </div>
+
+      <div class="flex items-center justify-between text-xs">
+        <span class="font-bold text-slate-700">季风来向</span>
+        <span id="val-wind-dir" class="font-mono font-semibold">135° 东南风</span>
+      </div>
+      <input id="slider-wind-dir" type="range" min="0" max="355" step="5" value="135" class="w-full h-1.5 bg-slate-200 rounded-lg" />
+
+      <div class="flex items-center justify-between text-xs">
+        <span class="font-bold text-slate-700">季风强度</span>
+        <span id="val-wind-str" class="font-mono font-semibold">1.0x</span>
+      </div>
+      <input id="slider-wind-str" type="range" min="0.4" max="1.8" step="0.1" value="1.0" class="w-full h-1.5 bg-slate-200 rounded-lg" />
+
+      <div class="flex items-center justify-between text-xs">
+        <span class="font-bold text-slate-700">等降水量距</span>
+        <span id="val-precip-int" class="font-mono font-semibold">200 mm</span>
+      </div>
+      <input id="slider-precip-int" type="range" min="100" max="400" step="50" value="200" class="w-full h-1.5 bg-slate-200 rounded-lg" />
+    </div>
+
+    <!-- Simulation Time Scale & Vegetation/Erosion -->
+    <div class="pt-2 border-t-2 border-slate-200 space-y-2">
+      <div class="flex items-center justify-between text-xs">
+        <span class="font-bold text-slate-700">⏱️ 模拟时间倍率</span>
+        <span id="val-timescale" class="font-mono font-semibold text-amber-700">1.0x</span>
+      </div>
+      <input id="slider-timescale" type="range" min="0" max="5" step="0.5" value="1" class="w-full h-1.5 bg-slate-200 rounded-lg" />
+    </div>
+
+    <div class="pt-2 border-t-2 border-slate-200 space-y-2">
+      <div class="flex items-center justify-between text-xs">
+        <label for="chk-auto-eco" class="font-bold text-slate-700 cursor-pointer flex items-center gap-1">
+          <input id="chk-auto-eco" type="checkbox" checked class="w-3.5 h-3.5 accent-slate-900 rounded cursor-pointer" />
+          🌱 生态自动演替
+        </label>
+        <span id="val-veg-cov" class="font-mono font-semibold text-emerald-700">覆盖: 0%</span>
+      </div>
+      <div class="flex items-center justify-between text-[11px] text-slate-600">
+        <span>水土流失速率</span>
+        <span id="val-erosion-rate" class="font-mono font-semibold text-amber-700">0.00</span>
+      </div>
+      <div class="flex gap-1.5">
+        <button id="btn-auto-forest" class="cartoon-btn flex-1 rounded-lg py-1 text-xs font-semibold bg-emerald-100 hover:bg-emerald-200" title="按降水与海拔自动生林">🌳 自然生林</button>
+        <button id="btn-storm-erosion" class="cartoon-btn flex-1 rounded-lg py-1 text-xs font-semibold bg-amber-100 hover:bg-amber-200" title="模拟一次强暴雨冲刷">⛈️ 暴雨冲刷</button>
+      </div>
+    </div>
+
+    <div class="pt-1 flex gap-1.5">
+      <button id="btn-reset-cam" class="cartoon-btn flex-1 rounded-lg py-1 text-xs font-semibold bg-slate-100 hover:bg-slate-200">🎯 复位视角</button>
+      <button id="btn-flat-terrain" class="cartoon-btn flex-1 rounded-lg py-1 text-xs font-semibold bg-slate-100 hover:bg-slate-200">⬜ 清空平地</button>
+    </div>
+  </aside>
+
+  <!-- Right 2D Contour & Isohyet Map Viewer -->
+  <section id="contour-panel" class="fixed top-16 right-3 z-20 cartoon-panel rounded-xl p-2.5 flex flex-col gap-2 w-56 sm:w-72 max-w-[calc(100vw-1.5rem)] max-h-[calc(100vh-5rem)] overflow-y-auto transition-all duration-200">
+    <div class="flex items-center justify-between gap-1">
+      <span class="text-xs font-bold flex items-center gap-1 truncate">🗺️ 总地图</span>
+      <div class="flex items-center gap-1 shrink-0">
+        <button id="btn-toggle-2d-contours" class="cartoon-btn active rounded-md px-1.5 py-0.5 text-[10px] font-semibold bg-white" title="切换总地图等值线显示">等值线</button>
+        <span id="contour-hover-elev" class="text-[11px] font-mono bg-amber-100 border border-slate-900 px-1.5 py-0.5 rounded font-semibold">--</span>
+        <button id="btn-close-2d" class="cartoon-btn rounded-md w-5 h-5 flex items-center justify-center text-[11px] font-bold bg-slate-100 hover:bg-rose-200" title="收起总地图">✕</button>
+      </div>
+    </div>
+    <div class="grid grid-cols-3 gap-1">
+      <button id="tab-map-elev" class="cartoon-btn active rounded-md py-0.5 text-[10px] font-semibold bg-white">⛰️ 等高线</button>
+      <button id="tab-map-precip" class="cartoon-btn rounded-md py-0.5 text-[10px] font-semibold bg-white">🌧️ 降水</button>
+      <button id="tab-map-biome" class="cartoon-btn rounded-md py-0.5 text-[10px] font-semibold bg-white">🌿 生态</button>
+    </div>
+    <div class="relative w-full aspect-square rounded-lg overflow-hidden border-2 border-slate-900 bg-sky-100">
+      <canvas id="contour-canvas" class="w-full h-full block cursor-crosshair"></canvas>
+    </div>
+    <div id="contour-legend" class="flex items-center justify-between text-[10px] text-slate-600 font-medium">
+      <span>细线: 1x 等高距</span>
+      <span class="font-bold text-slate-900">粗线: 5x 主等高线</span>
+    </div>
+  </section>
+
+  <!-- Bottom Status Bar -->
+  <footer id="status-bar" class="fixed bottom-3 left-3 z-20 pointer-events-none flex flex-wrap items-center gap-2">
+    <div class="cartoon-panel rounded-xl px-3 py-1.5 text-xs flex items-center gap-2.5 pointer-events-auto">
+      <span id="stat-range" class="font-mono font-semibold text-slate-800">海拔: -10m ~ +85m</span>
+      <span class="text-slate-300">|</span>
+      <span id="stat-cursor" class="font-mono font-semibold text-sky-700">指针: --</span>
+      <span class="hidden xl:inline text-slate-300">|</span>
+      <span class="hidden xl:inline text-slate-500">左键操作 · 右键旋转 · 滚轮缩放</span>
+    </div>
+  </footer>
+
+  <!-- v0.3 Storytelling & Creator Studio Dock (Bottom Right) -->
+  <div id="studio-dock" class="fixed bottom-3 right-3 z-20 flex flex-col items-end gap-2 pointer-events-none">
+    <!-- Cross-Section Profile Popup -->
+    <div id="profile-popup" class="hidden cartoon-panel rounded-xl p-2.5 w-80 max-w-[calc(100vw-1.5rem)] pointer-events-auto">
+      <div class="flex items-center justify-between mb-1.5">
+        <span class="text-xs font-bold flex items-center gap-1">📐 地形剖面图</span>
+        <div class="flex items-center gap-1.5">
+          <span id="profile-stats" class="text-[10px] font-mono text-slate-600">点击沙盘两点绘制</span>
+          <button id="btn-close-profile" class="cartoon-btn rounded-md w-5 h-5 flex items-center justify-center text-[11px] font-bold bg-slate-100 hover:bg-rose-200">✕</button>
+        </div>
+      </div>
+      <div class="w-full h-32 rounded-lg overflow-hidden border-2 border-slate-900 bg-sky-50">
+        <canvas id="profile-canvas" class="w-full h-full block"></canvas>
+      </div>
+    </div>
+
+    <!-- Director & Annotation Popover -->
+    <div id="director-panel" class="hidden cartoon-panel rounded-xl p-2.5 w-72 max-w-[calc(100vw-1.5rem)] space-y-2.5 pointer-events-auto">
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-bold">🎬 科普导演与标注室</span>
+        <button id="btn-close-director" class="cartoon-btn rounded-md w-5 h-5 flex items-center justify-center text-[11px] font-bold bg-slate-100 hover:bg-rose-200">✕</button>
+      </div>
+
+      <!-- Pin Name Input -->
+      <div class="space-y-1">
+        <label for="input-pin-name" class="text-[11px] font-bold text-slate-600 block">📍 新图钉地名</label>
+        <div class="flex gap-1">
+          <input id="input-pin-name" type="text" value="主峰关隘" maxlength="14" class="flex-1 px-2 py-1 text-xs rounded-lg border-2 border-slate-900 bg-white font-semibold focus:outline-none focus:bg-amber-50" />
+          <button id="btn-clear-pins" class="cartoon-btn rounded-lg px-2 py-1 text-[11px] font-semibold bg-rose-100 hover:bg-rose-200" title="清空所有图钉">清钉</button>
+        </div>
+      </div>
+
+      <!-- Route Actions -->
+      <div class="flex items-center justify-between gap-1 pt-1 border-t border-slate-200">
+        <span id="route-count-label" class="text-[11px] font-semibold text-slate-600">🚩 路线节点: 0</span>
+        <button id="btn-clear-route" class="cartoon-btn rounded-lg px-2 py-0.5 text-[11px] font-semibold bg-rose-100 hover:bg-rose-200">清空路线</button>
+      </div>
+
+      <!-- Camera Keyframes -->
+      <div class="space-y-1.5 pt-1 border-t border-slate-200">
+        <div class="flex items-center justify-between">
+          <span class="text-[11px] font-bold text-slate-700">🎥 运镜关键帧</span>
+          <span id="keyframe-count" class="text-[10px] font-mono bg-slate-100 px-1.5 py-0.5 rounded border border-slate-300">0 帧</span>
+        </div>
+        <div class="grid grid-cols-3 gap-1">
+          <button id="btn-add-kf" class="cartoon-btn rounded-lg py-1 text-[11px] font-semibold bg-sky-100 hover:bg-sky-200">+ 记机位</button>
+          <button id="btn-play-kf" class="cartoon-btn rounded-lg py-1 text-[11px] font-bold bg-emerald-300 hover:bg-emerald-400">▶ 播运镜</button>
+          <button id="btn-clear-kf" class="cartoon-btn rounded-lg py-1 text-[11px] font-semibold bg-slate-100 hover:bg-slate-200">清空帧</button>
+        </div>
+      </div>
+
+      <!-- Aspect & Clean Mode -->
+      <div class="grid grid-cols-2 gap-1.5 pt-1 border-t border-slate-200">
+        <button id="btn-portrait-916" class="cartoon-btn rounded-lg py-1 text-[11px] font-semibold bg-white">📱 9:16 竖屏框</button>
+        <button id="btn-clean-mode" class="cartoon-btn rounded-lg py-1 text-[11px] font-bold bg-amber-300 hover:bg-amber-400">👁️ 纯净录屏</button>
+      </div>
+    </div>
+
+    <!-- Main v0.3 Dock Bar -->
+    <div class="cartoon-panel rounded-xl px-2 py-1.5 flex items-center gap-1 pointer-events-auto">
+      <button id="tool-pin" class="cartoon-btn rounded-lg px-2 py-1 text-[11px] font-semibold bg-white flex items-center gap-1" title="在沙盘上插地名图钉">
+        <span>📍</span><span>图钉</span>
+      </button>
+      <button id="tool-route" class="cartoon-btn rounded-lg px-2 py-1 text-[11px] font-semibold bg-white flex items-center gap-1" title="依次点击绘制 3D 动态路线箭头">
+        <span>🚩</span><span>路线</span>
+      </button>
+      <button id="tool-profile" class="cartoon-btn rounded-lg px-2 py-1 text-[11px] font-semibold bg-white flex items-center gap-1" title="点击两点生成地形剖面图">
+        <span>📐</span><span>剖面</span>
+      </button>
+      <button id="btn-toggle-director" class="cartoon-btn rounded-lg px-2 py-1 text-[11px] font-bold bg-indigo-100 hover:bg-indigo-200 flex items-center gap-1" title="打开导演录屏与运镜面板">
+        <span>🎬</span><span>导演室</span>
+      </button>
+    </div>
+  </div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
