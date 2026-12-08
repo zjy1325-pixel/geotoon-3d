@@ -1,0 +1,25 @@
+{
+  "name": "GeoToon-3D 地理沙盘",
+  "short_name": "GeoToon-3D",
+  "description": "零资产 3D 卡通描边交互式地理与地球系统演化沙盘",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#dbeafe",
+  "theme_color": "#dbeafe",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

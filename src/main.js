@@ -74,7 +74,7 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
       const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 300);
 
       const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
       renderer.setSize(window.innerWidth, window.innerHeight);
       container.appendChild(renderer.domElement);
 
@@ -261,12 +261,13 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
               }
             }
 
+            // 暖阳高光 + 冷蓝阴影 4阶卡通着色 (色彩通透不发灰)
             float ndl = dot(normalize(vNormal), normalize(uLightDir));
-            float lightBand = 0.62;
-            if (ndl > 0.65) lightBand = 1.08;
-            else if (ndl > 0.25) lightBand = 0.92;
-            else if (ndl > -0.1) lightBand = 0.76;
-            vec3 color = base * lightBand;
+            vec3 lightTint = vec3(0.75, 0.79, 0.90);
+            if (ndl > 0.62) lightTint = vec3(1.08, 1.05, 0.98);
+            else if (ndl > 0.22) lightTint = vec3(0.96, 0.96, 0.95);
+            else if (ndl > -0.15) lightTint = vec3(0.84, 0.86, 0.92);
+            vec3 color = base * lightTint;
 
             if (uShowContours > 0.5) {
               float fieldVal = uShowPrecip > 0.5 ? vPrecip : vElev;
@@ -277,23 +278,28 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
 
               #ifdef GL_OES_standard_derivatives
                 float rawFw = fwidth(coord);
-                float fw = max(rawFw, 0.008);
-                float line = abs(fract(coord - 0.5) - 0.5) / fw;
-                float contourAlpha = (1.0 - smoothstep(0.0, 1.35, line)) * smoothstep(0.001, 0.008, rawFw);
+                float fw = max(rawFw, 0.015);
+                float fracC = fract(coord - 0.5) - 0.5;
+                float line = abs(fracC) / fw;
+                float contourAlpha = (1.0 - smoothstep(0.0, 1.2, line)) * smoothstep(0.005, 0.018, rawFw);
 
                 float rawFwMajor = fwidth(majorCoord);
-                float fwMajor = max(rawFwMajor, 0.002);
-                float lineMajor = abs(fract(majorCoord - 0.5) - 0.5) / fwMajor;
-                float majorAlpha = (1.0 - smoothstep(0.0, 2.0, lineMajor)) * smoothstep(0.0003, 0.0025, rawFwMajor);
+                float fwMajor = max(rawFwMajor, 0.012);
+                float fracM = fract(majorCoord - 0.5) - 0.5;
+                float lineMajor = abs(fracM) / fwMajor;
+                float majorAlpha = (1.0 - smoothstep(0.0, 1.75, lineMajor)) * smoothstep(0.003, 0.012, rawFwMajor);
+                float hiEdge = (1.0 - smoothstep(0.0, 1.6, abs(fracM - fwMajor * 1.3) / fwMajor)) * smoothstep(0.003, 0.012, rawFwMajor);
               #else
                 float d = abs(fract(coord - 0.5) - 0.5);
                 float contourAlpha = 1.0 - smoothstep(0.02, 0.06, d);
                 float dMajor = abs(fract(majorCoord - 0.5) - 0.5);
                 float majorAlpha = 1.0 - smoothstep(0.015, 0.045, dMajor);
+                float hiEdge = 0.0;
               #endif
 
-              vec3 lineColor = vec3(0.07, 0.10, 0.16);
-              color = mix(color, lineColor, clamp(contourAlpha * 0.42 + majorAlpha * 0.75, 0.0, 0.85));
+              vec3 lineColor = uShowPrecip > 0.5 ? vec3(0.10, 0.18, 0.34) : vec3(0.08, 0.11, 0.18);
+              color = mix(color, color * 1.16 + vec3(0.05), hiEdge * 0.42);
+              color = mix(color, lineColor, clamp(contourAlpha * 0.34 + majorAlpha * 0.80, 0.0, 0.86));
             }
 
             if (uShowBrush > 0.5) {
@@ -515,12 +521,15 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
         vertexShader: `
           attribute float aMelt;
           attribute float aSide;
+          attribute float aFlowU;
           varying vec3 vWorldPos;
           varying float vMelt;
           varying float vSide;
+          varying float vFlowU;
           void main() {
             vMelt = aMelt;
             vSide = aSide;
+            vFlowU = aFlowU;
             vec4 wp = modelMatrix * vec4(position, 1.0);
             vWorldPos = wp.xyz;
             gl_Position = projectionMatrix * viewMatrix * wp;
@@ -532,47 +541,78 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
           varying vec3 vWorldPos;
           varying float vMelt;
           varying float vSide;
+          varying float vFlowU;
           void main() {
             if (uShowRivers < 0.5) discard;
             float edgeDist = abs(vSide); // 0=河心, 1=河岸
-            float w1 = sin(vWorldPos.x * 2.5 + sin(vWorldPos.z * 1.6 + uTime * 2.5) + uTime * 3.2);
-            float w2 = cos(vWorldPos.z * 2.3 + sin(vWorldPos.x * 1.8 - uTime * 2.1) - uTime * 2.6);
-            float sparkle = smoothstep(0.55, 0.92, w1 * 0.5 + w2 * 0.5);
+            // 顺流向移动的动态水波流线 (Chevron / 流向条纹)
+            float streamPhase = vFlowU * 4.5 - uTime * 4.8 + edgeDist * 1.6;
+            float flowStreak = smoothstep(0.45, 0.92, sin(streamPhase) * 0.6 + sin(vFlowU * 9.0 - uTime * 7.2 + vSide * 4.0) * 0.4);
+            float centerStreak = flowStreak * (1.0 - smoothstep(0.0, 0.72, edgeDist));
 
-            vec3 rainCenter = vec3(0.06, 0.56, 0.92);
-            vec3 rainEdge = vec3(0.26, 0.82, 0.98);
-            vec3 meltCenter = vec3(0.08, 0.74, 0.86);
-            vec3 meltEdge = vec3(0.45, 0.96, 0.98);
+            vec3 rainCenter = vec3(0.04, 0.48, 0.88);
+            vec3 rainEdge = vec3(0.24, 0.80, 0.98);
+            vec3 meltCenter = vec3(0.06, 0.68, 0.84);
+            vec3 meltEdge = vec3(0.44, 0.95, 0.98);
 
             vec3 cCenter = mix(rainCenter, meltCenter, vMelt);
             vec3 cEdge = mix(rainEdge, meltEdge, vMelt);
-            vec3 col = mix(cCenter, cEdge, smoothstep(0.25, 0.95, edgeDist));
-            float foam = smoothstep(0.76, 0.98, edgeDist) * 0.65;
-            col = mix(col, vec3(0.98, 1.0, 1.0), clamp(foam + sparkle * 0.45, 0.0, 0.9));
-            float alpha = (1.0 - smoothstep(0.88, 1.0, edgeDist)) * 0.92;
+            vec3 col = mix(cCenter, cEdge, smoothstep(0.18, 0.80, edgeDist));
+
+            // 河心动态白亮流线 + 岸边白沫 + 最外圈卡通深青描边
+            float bankFoam = smoothstep(0.68, 0.86, edgeDist) * (1.0 - smoothstep(0.86, 0.96, edgeDist));
+            float bankInk = smoothstep(0.86, 0.96, edgeDist);
+            col = mix(col, vec3(0.95, 0.99, 1.0), clamp(centerStreak * 0.58 + bankFoam * 0.75, 0.0, 0.92));
+            col = mix(col, vec3(0.05, 0.24, 0.42), bankInk * 0.72);
+
+            float alpha = (1.0 - smoothstep(0.93, 1.0, edgeDist)) * 0.94;
             gl_FragColor = vec4(col, alpha);
           }
         `
       });
+      const MAX_RIVER_VERTS = 18000;
+      const _riverPosArr = new Float32Array(MAX_RIVER_VERTS * 3);
+      const _riverMeltArr = new Float32Array(MAX_RIVER_VERTS);
+      const _riverSideArr = new Float32Array(MAX_RIVER_VERTS);
+      const _riverFlowUArr = new Float32Array(MAX_RIVER_VERTS);
+      const _riverPosAttr = new THREE.BufferAttribute(_riverPosArr, 3);
+      const _riverMeltAttr = new THREE.BufferAttribute(_riverMeltArr, 1);
+      const _riverSideAttr = new THREE.BufferAttribute(_riverSideArr, 1);
+      const _riverFlowUAttr = new THREE.BufferAttribute(_riverFlowUArr, 1);
+      _riverPosAttr.setUsage(THREE.DynamicDrawUsage);
+      _riverMeltAttr.setUsage(THREE.DynamicDrawUsage);
+      _riverSideAttr.setUsage(THREE.DynamicDrawUsage);
+      _riverFlowUAttr.setUsage(THREE.DynamicDrawUsage);
+      riverRibbonGeo.setAttribute('position', _riverPosAttr);
+      riverRibbonGeo.setAttribute('aMelt', _riverMeltAttr);
+      riverRibbonGeo.setAttribute('aSide', _riverSideAttr);
+      riverRibbonGeo.setAttribute('aFlowU', _riverFlowUAttr);
+
       const riverRibbonMesh = new THREE.Mesh(riverRibbonGeo, riverRibbonMat);
+      riverRibbonMesh.frustumCulled = false;
       scene.add(riverRibbonMesh);
 
       function updateRiverRibbonMesh() {
         const step = WORLD_SIZE / (GRID_SIZE - 1);
         const half = WORLD_SIZE * 0.5;
-        const positions = [];
-        const melts = [];
-        const sides = [];
         const RIVER_MIN = 1.65;
+        let vCount = 0;
 
-        const pushV = (x, y, z, m, side) => {
-          positions.push(x, y, z);
-          melts.push(m);
-          sides.push(side);
+        const pushV = (x, y, z, m, side, fu) => {
+          if (vCount >= MAX_RIVER_VERTS) return;
+          const pOff = vCount * 3;
+          _riverPosArr[pOff] = x;
+          _riverPosArr[pOff + 1] = y;
+          _riverPosArr[pOff + 2] = z;
+          _riverMeltArr[vCount] = m;
+          _riverSideArr[vCount] = side;
+          _riverFlowUArr[vCount] = fu;
+          vCount++;
         };
 
         for (let r = 0; r < GRID_SIZE; r++) {
           for (let c = 0; c < GRID_SIZE; c++) {
+            if (vCount + 6 > MAX_RIVER_VERTS) break;
             const u = r * GRID_SIZE + c;
             const fl = state.flow[u];
             if (fl < RIVER_MIN || state.heights[u] <= state.seaLevel - 0.5) continue;
@@ -583,17 +623,16 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
             const vc = v % GRID_SIZE;
             const x1 = -half + c * step;
             const z1 = -half + r * step;
-            const y1 = Math.max(state.heights[u], state.seaLevel) * HEIGHT_SCALE + 0.14;
+            const y1 = Math.max(state.heights[u], state.seaLevel) * HEIGHT_SCALE + 0.17;
 
             const x2 = -half + vc * step;
             const z2 = -half + vr * step;
-            const y2 = Math.max(state.heights[v], state.seaLevel) * HEIGHT_SCALE + 0.14;
+            const y2 = Math.max(state.heights[v], state.seaLevel) * HEIGHT_SCALE + 0.17;
 
             const dx = x2 - x1, dz = z2 - z1;
             const len = Math.hypot(dx, dz) || 1;
             const nx = -dz / len, nz = dx / len;
 
-            // 上游窄、下游宽，并向两端略微延伸 18% 让拐角无缝拼接
             const w1 = Math.min(0.68, 0.13 + (fl - RIVER_MIN) * 0.14);
             const fl2 = Math.max(fl, state.flow[v]);
             const w2 = Math.min(0.72, 0.13 + (fl2 - RIVER_MIN) * 0.14);
@@ -605,22 +644,24 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
 
             const m1 = state.meltShare[u];
             const m2 = state.meltShare[v];
+            const fu1 = (c + r * 0.7) * 0.25;
+            const fu2 = fu1 + len;
 
-            // Quad = 2 triangles
-            pushV(ax - nx * w1, y1, az - nz * w1, m1, -1);
-            pushV(ax + nx * w1, y1, az + nz * w1, m1,  1);
-            pushV(bx - nx * w2, y2, bz - nz * w2, m2, -1);
+            pushV(ax - nx * w1, y1, az - nz * w1, m1, -1, fu1);
+            pushV(ax + nx * w1, y1, az + nz * w1, m1,  1, fu1);
+            pushV(bx - nx * w2, y2, bz - nz * w2, m2, -1, fu2);
 
-            pushV(ax + nx * w1, y1, az + nz * w1, m1,  1);
-            pushV(bx + nx * w2, y2, bz + nz * w2, m2,  1);
-            pushV(bx - nx * w2, y2, bz - nz * w2, m2, -1);
+            pushV(ax + nx * w1, y1, az + nz * w1, m1,  1, fu1);
+            pushV(bx + nx * w2, y2, bz + nz * w2, m2,  1, fu2);
+            pushV(bx - nx * w2, y2, bz - nz * w2, m2, -1, fu2);
           }
         }
 
-        riverRibbonGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-        riverRibbonGeo.setAttribute('aMelt', new THREE.Float32BufferAttribute(melts, 1));
-        riverRibbonGeo.setAttribute('aSide', new THREE.Float32BufferAttribute(sides, 1));
-        riverRibbonGeo.computeBoundingSphere();
+        riverRibbonGeo.setDrawRange(0, vCount);
+        _riverPosAttr.needsUpdate = true;
+        _riverMeltAttr.needsUpdate = true;
+        _riverSideAttr.needsUpdate = true;
+        _riverFlowUAttr.needsUpdate = true;
       }
 
       const _rawWaterSurf = new Float32Array(GRID_SIZE * GRID_SIZE);
@@ -2099,7 +2140,14 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
         return { name: '温带阔叶林', rgb: [82, 176, 87] };
       }
 
+      let contour2DDirty = false;
       function render2DContours() {
+        const cp = document.getElementById('contour-panel');
+        if (cp && cp.classList.contains('hidden')) {
+          contour2DDirty = true;
+          return;
+        }
+        contour2DDirty = false;
         const size = 320;
         if (contourCanvas.width !== size) {
           contourCanvas.width = size;
@@ -2127,6 +2175,15 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
             const val = (v00 * (1 - tx) + v10 * tx) * (1 - ty) + (v01 * (1 - tx) + v11 * tx) * ty;
 
             let [r, g, b] = isBiome ? classifyBiome(r0 * GRID_SIZE + c0).rgb : (isPrecip ? getPrecipColor2D(val) : getElevationColor2D(val));
+            // 2D 地形西北光照浮雕阴影 (Hillshade)
+            if (r0 > 0 && c0 > 0 && state.heights[r0 * GRID_SIZE + c0] > state.seaLevel) {
+              const dhx = state.heights[r0 * GRID_SIZE + c0] - state.heights[r0 * GRID_SIZE + c0 - 1];
+              const dhy = state.heights[r0 * GRID_SIZE + c0] - state.heights[(r0 - 1) * GRID_SIZE + c0];
+              const shade = Math.max(0.78, Math.min(1.14, 1.0 - (dhx + dhy) * 0.025));
+              r = Math.min(255, Math.round(r * shade));
+              g = Math.min(255, Math.round(g * shade));
+              b = Math.min(255, Math.round(b * shade));
+            }
             if (state.showRivers) {
               const hNear = state.heights[r0 * GRID_SIZE + c0];
               if (hNear > state.seaLevel) {
@@ -2440,6 +2497,14 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
               if (state.heights[idx] > state.seaLevel) {
                 state.waterDepth[idx] = Math.min(18.0, state.waterDepth[idx] + 2.4 * state.brushStrength * falloff);
               }
+            } else if (state.tool === 'lake') {
+              // 下挖平滑湖盆并同步蓄满清澈湖水
+              state.heights[idx] = Math.max(-28, state.heights[idx] - strength * 1.15 * falloff);
+              state.vegetation[idx] = Math.max(0, state.vegetation[idx] - 0.6 * falloff);
+              state.lavaDepth[idx] = 0;
+              if (falloff > 0.18) {
+                state.waterDepth[idx] = Math.min(16.0, state.waterDepth[idx] + 1.9 * state.brushStrength * falloff);
+              }
             } else if (state.tool === 'volcano') {
               // 锥形火山口喷发隆起 + 中央喷涌炽热岩浆
               const coneLift = falloff > 0.65 ? -0.35 * strength * (falloff - 0.65) : strength * 0.95 * falloff;
@@ -2574,7 +2639,7 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
       // ==========================================
       // 10. UI 控件绑定
       // ==========================================
-      const toolIds = ['orbit', 'raise', 'lower', 'smooth', 'flatten', 'volcano', 'plant', 'clear-veg', 'rain', 'pin', 'route', 'profile'];
+      const toolIds = ['orbit', 'raise', 'lower', 'smooth', 'flatten', 'volcano', 'plant', 'clear-veg', 'rain', 'lake', 'pin', 'route', 'profile'];
       toolIds.forEach((id) => {
         document.getElementById(`tool-${id}`).addEventListener('click', () => {
           state.tool = id;
@@ -2678,6 +2743,16 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
 
       document.getElementById('btn-reset-cam').addEventListener('click', () => camCtrl.reset());
 
+      document.getElementById('btn-drain-water').addEventListener('click', () => {
+        state.waterDepth.fill(0);
+        state.waterSource.fill(0);
+        terrainGeo.attributes.aDynWater.array.fill(0);
+        terrainGeo.attributes.aDynWater.needsUpdate = true;
+        computeHydrology();
+        updateDynWaterMesh();
+        render2DContours();
+      });
+
       document.getElementById('btn-flat-terrain').addEventListener('click', () => {
         pushUndoSnapshot();
         state.heights.fill(5);
@@ -2711,6 +2786,7 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
       function setContourVisible(visible) {
         contourPanel.classList.toggle('hidden', !visible);
         btnToggle2d.classList.toggle('active', visible);
+        if (visible && contour2DDirty) render2DContours();
       }
 
       btnToggleSettings.addEventListener('click', () => {
@@ -2951,10 +3027,12 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
         pinsList.push({ wx, wz, obj: pinObj, tagEl, labelText });
       }
 
+      const _pinVec = new THREE.Vector3();
       function updatePinLabels() {
+        if (pinsList.length === 0) return;
         const w = window.innerWidth;
         const h = window.innerHeight;
-        const v = new THREE.Vector3();
+        const v = _pinVec;
         for (const p of pinsList) {
           const elev = sampleElevationAtWorld(p.wx, p.wz);
           p.obj.position.y = Math.max(elev, state.seaLevel) * HEIGHT_SCALE;
@@ -3027,6 +3105,7 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
         rebuildRouteVisual();
       }
 
+      const _routeLook = new THREE.Vector3();
       function updateRouteAnimation(timeSec) {
         if (!routeCurve || routeBeads.length === 0) return;
         const speed = 0.18 * Math.max(0.4, state.timeScale);
@@ -3034,8 +3113,9 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
           const t = (b.offset + timeSec * speed) % 1.0;
           const pos = routeCurve.getPointAt(t);
           const tan = routeCurve.getTangentAt(t);
-          b.mesh.position.copy(pos).add(new THREE.Vector3(0, 0.25, 0));
-          b.mesh.lookAt(pos.clone().add(tan));
+          b.mesh.position.set(pos.x, pos.y + 0.25, pos.z);
+          _routeLook.set(pos.x + tan.x, pos.y + tan.y, pos.z + tan.z);
+          b.mesh.lookAt(_routeLook);
         }
       }
 
@@ -3493,3 +3573,44 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
         renderer.render(scene, camera);
       }
       requestAnimationFrame(animate);
+
+      // ==========================================
+      // 12. PWA 离线缓存注册与主屏幕安装引导
+      // ==========================================
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('./sw.js').catch(() => {});
+        });
+      }
+
+      const btnInstallPwa = document.getElementById('btn-install-pwa');
+      const pwaIosToast = document.getElementById('pwa-ios-toast');
+      const btnClosePwaToast = document.getElementById('btn-close-pwa-toast');
+      let deferredInstallPrompt = null;
+
+      const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+      if (isStandalone && btnInstallPwa) {
+        btnInstallPwa.classList.add('hidden');
+      }
+
+      window.addEventListener('beforeinstallprompt', (e) => {
+        e.preventDefault();
+        deferredInstallPrompt = e;
+      });
+
+      if (btnInstallPwa) {
+        btnInstallPwa.addEventListener('click', async () => {
+          if (deferredInstallPrompt) {
+            deferredInstallPrompt.prompt();
+            await deferredInstallPrompt.userChoice;
+            deferredInstallPrompt = null;
+          } else if (pwaIosToast) {
+            pwaIosToast.classList.remove('hidden');
+          }
+        });
+      }
+      if (btnClosePwaToast && pwaIosToast) {
+        btnClosePwaToast.addEventListener('click', () => {
+          pwaIosToast.classList.add('hidden');
+        });
+      }
