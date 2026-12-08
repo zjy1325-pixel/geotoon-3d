@@ -2,16 +2,28 @@
 
 [简体中文](./README.zh-CN.md)
 
-**GeoToon-3D** is a zero-asset, procedural 3D cel-shaded geography sandbox & climate/hydrology simulator built with **Three.js + TypeScript + Vite**, designed for interactive exploration and geography storytelling.
+**GeoToon-3D** is a zero-asset, procedural 3D cel-shaded geography sandbox & Earth-system simulator built with **Three.js + TypeScript + Vite**, combining interactive terrain tectonics, climate/hydrology evolution, and geography storytelling.
 
 ## ✨ Features
 
-- **🧱 Cel-Shaded 3D Diorama**: Cutaway rock base, stepped cel-shaded terrain, anti-aliased surface contour lines, and animated Wind-Waker-style water caustics with coastal foam.
-- **⛰️ Terrain Sculpting & Presets**: Raise, lower, smooth, flatten, undo, and 6 procedural presets (*Archipelago, Volcano, Canyon, Hills, Hexi Corridor, East African Rift*).
-- **🌬️ Monsoon, Isohyets & 3D Weather**: 8-direction monsoon wind arrows, orographic rain & rain-shadow blocking, 3D cartoon clouds, rain/snowfall particles, and a live 2D Marching Squares map (Elevation / Precipitation / Biomes).
-- **💧 Hydrology & Glacial Snowmelt**: Priority-Flood lake pooling, continuous 3D river ribbons, real-time Pipe-Model shallow water spawning, snowline-linked glacial meltwater, and simulation time-scale (`0x–5x`).
-- **🌲 Outlined Vegetation, Biomes & Erosion**: Cel-shaded & black-outlined pine/broadleaf trees, rock hardness & alluvial sediment deposition, autonomous climate-driven ecosystem succession, and vegetation soil-erosion protection.
-- **🎬 Storytelling & Creator Studio**: 3D location pins, animated 3D route arrows, interactive cross-section elevation profile, camera keyframe playback, `9:16` portrait guide, and clean recording mode (`H`).
+- **⚡ High-Res 112×112 Grid & Web Worker Hydrology**: Off-thread Priority-Flood lake pooling and D8 river routing keep rendering smooth while delivering crisp contours and valleys.
+- **🌋 Tectonics, Volcanoes & Igneous Rock**: Sculpt terrain, trigger plate folding or rift faulting, and erupt flowing magma that cools into erosion-resistant basalt/granite peaks.
+- **❄️ Creeping Glaciers & U-Shaped Valleys**: Cold climates accumulate 3D glacier tongues that creep downhill, scour wide U-shaped valleys, and leave moraine lakes upon retreat.
+- **🌬️ Monsoon, Isohyets, Clouds & Sand Dunes**: 8-direction monsoon wind arrows, orographic rain & rain-shadow blocking, 3D cartoon clouds, rain/snowfall particles, and wind-aligned desert sand dunes.
+- **🌲 Outlined Biomes, Delta Wetlands & Soil Retention**: Cel-shaded & black-outlined pine/broadleaf forests, river-delta cattail wetlands, autonomous ecosystem succession, and soil erosion simulation.
+- **🎬 Creator Studio, Heightmap PNG & JSON Snapshots**: Import real DEM heightmap images, export/import `.json` sandbox saves, place 3D pins/routes/cross-sections, bind narration subtitles to camera keyframes, and record in `9:16` or clean mode (`H`).
+
+## 📂 Project Structure
+
+```text
+src/
+├── main.ts                  # 3D cel-shaded renderer, shaders, brushes & UI
+├── noise.ts                 # Seeded PRNG & 2D FBM procedural noise
+├── terrain/tectonics.ts     # Plate folding & rift faulting generators
+├── climate/biomes.ts        # Climate biome classification & compass utils
+├── hydrology/hydroWorker.ts # Web Worker Priority-Flood lakes & D8 river network
+└── studio/snapshot.ts       # Heightmap PNG/JPG importer & sandbox serialization
+```
 
 ## 🚀 Quick Start
 

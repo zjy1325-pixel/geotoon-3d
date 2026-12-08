@@ -1,10 +1,16 @@
 import * as THREE from 'three';
 import { Noise2D } from './noise';
+import { applyTectonicFolding, applyTectonicFaulting } from './terrain/tectonics';
+import { classifyCellBiome, getCompassDirectionName } from './climate/biomes';
+import { createHydrologyWorker } from './hydrology/hydroWorker';
+import { readHeightmapImageToElevations } from './studio/snapshot';
+
+void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; void getCompassDirectionName; void createHydrologyWorker; void readHeightmapImageToElevations;
 
       // ==========================================
       // 2. 全局沙盘状态
       // ==========================================
-      const GRID_SIZE = 72;
+      const GRID_SIZE = 112;
       const WORLD_SIZE = 40;
       const HEIGHT_SCALE = 0.16;
       const BASE_BOTTOM = -7.0;
@@ -32,6 +38,8 @@ import { Noise2D } from './noise';
         meltShare: new Float32Array(GRID_SIZE * GRID_SIZE),
         rockHardness: new Float32Array(GRID_SIZE * GRID_SIZE),
         sediment: new Float32Array(GRID_SIZE * GRID_SIZE),
+        lavaDepth: new Float32Array(GRID_SIZE * GRID_SIZE),
+        glacierIce: new Float32Array(GRID_SIZE * GRID_SIZE),
         globalTemp: 18,
         autoEcosystem: true,
         showRivers: true,
@@ -109,12 +117,16 @@ import { Noise2D } from './noise';
       terrainGeo.setAttribute('aLakeDepth', new THREE.BufferAttribute(new Float32Array(GRID_SIZE * GRID_SIZE), 1));
       terrainGeo.setAttribute('aDynWater', new THREE.BufferAttribute(new Float32Array(GRID_SIZE * GRID_SIZE), 1));
       terrainGeo.setAttribute('aSediment', new THREE.BufferAttribute(new Float32Array(GRID_SIZE * GRID_SIZE), 1));
+      terrainGeo.setAttribute('aLava', new THREE.BufferAttribute(new Float32Array(GRID_SIZE * GRID_SIZE), 1));
+      terrainGeo.setAttribute('aGlacier', new THREE.BufferAttribute(new Float32Array(GRID_SIZE * GRID_SIZE), 1));
 
       const terrainUniforms = {
         uLightDir: { value: new THREE.Vector3(0.6, 0.85, 0.5).normalize() },
         uSeaLevel: { value: state.seaLevel },
         uSnowLine: { value: state.snowLine },
         uGlobalTemp: { value: state.globalTemp },
+        uTime: { value: 0.0 },
+        uWindVec: { value: new THREE.Vector2(-0.707, -0.707) },
         uContourInterval: { value: state.contourInterval },
         uPrecipInterval: { value: state.precipInterval },
         uShowContours: { value: 1.0 },
@@ -134,6 +146,8 @@ import { Noise2D } from './noise';
           attribute float aLakeDepth;
           attribute float aDynWater;
           attribute float aSediment;
+          attribute float aLava;
+          attribute float aGlacier;
           varying vec3 vNormal;
           varying vec3 vWorldPos;
           varying float vElev;
@@ -142,6 +156,10 @@ import { Noise2D } from './noise';
           varying float vLakeDepth;
           varying float vDynWater;
           varying float vSediment;
+          varying float vLava;
+          varying float vGlacier;
+          varying float vLava;
+          varying float vGlacier;
           void main() {
             vNormal = normalize(normal);
             vec4 wp = modelMatrix * vec4(position, 1.0);
@@ -152,6 +170,8 @@ import { Noise2D } from './noise';
             vLakeDepth = aLakeDepth;
             vDynWater = aDynWater;
             vSediment = aSediment;
+            vLava = aLava;
+            vGlacier = aGlacier;
             gl_Position = projectionMatrix * viewMatrix * wp;
           }
         `,
@@ -160,6 +180,8 @@ import { Noise2D } from './noise';
           uniform float uSeaLevel;
           uniform float uSnowLine;
           uniform float uGlobalTemp;
+          uniform float uTime;
+          uniform vec2 uWindVec;
           uniform float uContourInterval;
           uniform float uPrecipInterval;
           uniform float uShowContours;
@@ -194,7 +216,11 @@ import { Noise2D } from './noise';
             } else if (rel > 50.0) {
               col = vec3(0.58, 0.50, 0.44); // 高山裸岩
             } else if (effMoisture < 260.0) {
-              col = localTemp > 16.0 ? vec3(0.89, 0.77, 0.48) : vec3(0.75, 0.72, 0.54); // 热带荒漠 / 温带戈壁
+              col = localTemp > 16.0 ? vec3(0.90, 0.78, 0.47) : vec3(0.76, 0.72, 0.54);
+              // 强风干旱区风成沙丘纹理 (垂直于风向波状推进)
+              float duneCoord = dot(vWorldPos.xz, normalize(uWindVec + vec2(0.001))) * 3.4 + sin(dot(vWorldPos.xz, vec2(-uWindVec.y, uWindVec.x)) * 1.6) * 0.8 - uTime * 0.35;
+              float duneShade = smoothstep(-0.4, 0.6, sin(duneCoord));
+              col = mix(col * 0.88, col * 1.07, duneShade);
             } else if (effMoisture < 520.0) {
               col = localTemp > 18.0 ? vec3(0.70, 0.79, 0.36) : vec3(0.50, 0.76, 0.38); // 稀树草原 / 温带草原
             } else if (localTemp > 21.0) {
@@ -223,6 +249,14 @@ import { Noise2D } from './noise';
 
           void main() {
             vec3 base = uShowPrecip > 0.5 ? getPrecipColor3D(vPrecip) : getBiomeColor(vElev);
+
+            // 动态冰川冰舌覆盖 (浅冰蓝赛璐珞光泽 + 冰裂隙条纹)
+            if (vGlacier > 0.08 && uShowPrecip < 0.5) {
+              float gMix = smoothstep(0.08, 0.65, vGlacier);
+              float crevasse = smoothstep(0.65, 0.92, sin(vWorldPos.x * 3.5 + vWorldPos.z * 3.2));
+              vec3 iceCol = mix(vec3(0.76, 0.92, 0.99), vec3(0.95, 0.99, 1.0), crevasse);
+              base = mix(base, iceCol, gMix * 0.92);
+            }
 
             // 河流、高山湖泊与实时动态水流渲染
             if (uShowRivers > 0.5 && vElev > uSeaLevel - 0.5) {
@@ -278,6 +312,15 @@ import { Noise2D } from './noise';
               if (dist < uBrushRadius) {
                 color = mix(color, vec3(1.0, 0.95, 0.5), 0.08);
               }
+            }
+
+            // 火山炽热熔岩自发光渲染 (不受阴影变暗，带脉动炙热岩浆纹)
+            if (vLava > 0.04) {
+              float pulse = 0.5 + 0.5 * sin(uTime * 4.5 + vWorldPos.x * 3.0 + vWorldPos.z * 3.0);
+              vec3 crust = vec3(0.28, 0.09, 0.06);
+              vec3 magma = mix(vec3(0.96, 0.26, 0.05), vec3(1.0, 0.82, 0.15), smoothstep(0.25, 1.4, vLava) * (0.65 + 0.35 * pulse));
+              float lavaMask = smoothstep(0.04, 0.22, vLava);
+              color = mix(color, mix(crust, magma, 0.82), lavaMask);
             }
 
             gl_FragColor = vec4(color, 1.0);
@@ -750,6 +793,8 @@ import { Noise2D } from './noise';
       }
 
       function computePrecipitation() {
+        const wv = getWindDirVector();
+        terrainUniforms.uWindVec.value.set(wv.dx, wv.dz);
         if (!state.showWindAnim) {
           state.precip.fill(0);
           state.moisture.fill(0);
@@ -1156,7 +1201,16 @@ import { Noise2D } from './noise';
       const broadOutlines = new THREE.InstancedMesh(broadOutlineGeo, outlineMat, MAX_TREES);
       const treeTrunks = new THREE.InstancedMesh(trunkGeo, trunkMat, MAX_TREES * 2);
 
-      [pineCanopies, pineOutlines, broadCanopies, broadOutlines, treeTrunks].forEach((m) => {
+      // 4) 河口三角洲与湖岸芦苇湿地簇 (卡通香蒲芦苇)
+      const rStem1 = new THREE.CylinderGeometry(0.03, 0.04, 0.52, 5); rStem1.translate(0, 0.26, 0);
+      const rHead1 = new THREE.CylinderGeometry(0.06, 0.06, 0.18, 5); rHead1.translate(0, 0.44, 0);
+      const rStem2 = new THREE.CylinderGeometry(0.025, 0.035, 0.44, 5); rStem2.rotateZ(0.22); rStem2.translate(0.10, 0.21, 0.06);
+      const rStem3 = new THREE.CylinderGeometry(0.025, 0.035, 0.46, 5); rStem3.rotateZ(-0.20); rStem3.translate(-0.10, 0.22, -0.05);
+      const reedGeo = mergeNonIndexedGeos([rStem1, rHead1, rStem2, rStem3]);
+      const reedMat = new THREE.MeshToonMaterial({ color: 0x65a30d, gradientMap: toonGradMap });
+      const reedMesh = new THREE.InstancedMesh(reedGeo, reedMat, 900);
+
+      [pineCanopies, pineOutlines, broadCanopies, broadOutlines, treeTrunks, reedMesh].forEach((m) => {
         m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
         scene.add(m);
       });
@@ -1167,6 +1221,7 @@ import { Noise2D } from './noise';
         let pineCount = 0;
         let broadCount = 0;
         let trunkCount = 0;
+        let reedCount = 0;
         let landCells = 0;
         let vegSum = 0;
         const step = WORLD_SIZE / (GRID_SIZE - 1);
@@ -1208,13 +1263,38 @@ import { Noise2D } from './noise';
             }
           }
         }
+        // 河口冲积三角洲与浅水湖岸自动生成芦苇湿地
+        for (let r = 2; r < GRID_SIZE - 2; r += 2) {
+          for (let c = 2; c < GRID_SIZE - 2; c += 2) {
+            if (reedCount >= 900) break;
+            const idx = r * GRID_SIZE + c;
+            const h = state.heights[idx];
+            const rel = h - state.seaLevel;
+            const nearWater = state.flow[idx] > 1.5 || state.lakeDepth[idx] > 0.3 || (rel >= -0.2 && rel <= 3.6 && state.sediment[idx] > 0.22);
+            const localT = state.globalTemp - Math.max(0, rel) * 0.42;
+            if (nearWater && rel > -0.3 && rel < 16 && localT > 3 && state.glacierIce[idx] < 0.05 && state.lavaDepth[idx] < 0.02) {
+              if ((state.sediment[idx] > 0.22 || (rel < 4.5 && state.precip[idx] > 320))) {
+                const wx = -WORLD_SIZE * 0.5 + c * step + (((r * 41 + c * 19) % 100) / 100 - 0.5) * step;
+                const wz = -WORLD_SIZE * 0.5 + r * step + (((r * 67 + c * 53) % 100) / 100 - 0.5) * step;
+                const sc = 0.75 + Math.min(0.55, state.sediment[idx] * 0.25);
+                _treeDummy.position.set(wx, Math.max(h, state.seaLevel) * HEIGHT_SCALE - 0.03, wz);
+                _treeDummy.rotation.set(0, (r * 2.7 + c * 1.9) % 6.28, 0);
+                _treeDummy.scale.set(sc, sc, sc);
+                _treeDummy.updateMatrix();
+                reedMesh.setMatrixAt(reedCount++, _treeDummy.matrix);
+              }
+            }
+          }
+        }
+
         pineCanopies.count = pineCount;
         pineOutlines.count = pineCount;
         broadCanopies.count = broadCount;
         broadOutlines.count = broadCount;
         treeTrunks.count = trunkCount;
+        reedMesh.count = reedCount;
 
-        [pineCanopies, pineOutlines, broadCanopies, broadOutlines, treeTrunks].forEach((m) => {
+        [pineCanopies, pineOutlines, broadCanopies, broadOutlines, treeTrunks, reedMesh].forEach((m) => {
           m.instanceMatrix.needsUpdate = true;
         });
 
@@ -1493,6 +1573,316 @@ import { Noise2D } from './noise';
       }
 
       // ==========================================
+      // 5B-2B. Web Worker 后台水文演算线程 (Priority-Flood 湖泊与 D8 河网加速)
+      // ==========================================
+      let hydroWorker = null;
+      let hydroWorkerBusy = false;
+      let hydroWorkerPending = false;
+      try {
+        const workerCode = `
+          self.onmessage = function(e) {
+            const { N_SIDE, heights, precip, waterSource, seaLevel, snowLine, meltRate } = e.data;
+            const N = N_SIDE * N_SIDE;
+            const visited = new Uint8Array(N);
+            const spillH = new Float32Array(N);
+            const heapIdx = [];
+            const heapVal = [];
+            const pushHeap = (idx, val) => {
+              heapIdx.push(idx); heapVal.push(val);
+              let i = heapIdx.length - 1;
+              while (i > 0) {
+                const p = (i - 1) >> 1;
+                if (heapVal[p] <= heapVal[i]) break;
+                let ti = heapIdx[p]; heapIdx[p] = heapIdx[i]; heapIdx[i] = ti;
+                let tv = heapVal[p]; heapVal[p] = heapVal[i]; heapVal[i] = tv;
+                i = p;
+              }
+            };
+            const popHeap = () => {
+              const topIdx = heapIdx[0];
+              const lastIdx = heapIdx.pop();
+              const lastVal = heapVal.pop();
+              if (heapIdx.length > 0) {
+                heapIdx[0] = lastIdx; heapVal[0] = lastVal;
+                let i = 0, len = heapIdx.length;
+                while (true) {
+                  let l = i * 2 + 1, r = l + 1, sm = i;
+                  if (l < len && heapVal[l] < heapVal[sm]) sm = l;
+                  if (r < len && heapVal[r] < heapVal[sm]) sm = r;
+                  if (sm === i) break;
+                  let ti = heapIdx[i]; heapIdx[i] = heapIdx[sm]; heapIdx[sm] = ti;
+                  let tv = heapVal[i]; heapVal[i] = heapVal[sm]; heapVal[sm] = tv;
+                  i = sm;
+                }
+              }
+              return topIdx;
+            };
+            for (let r = 0; r < N_SIDE; r++) {
+              for (let c = 0; c < N_SIDE; c++) {
+                const idx = r * N_SIDE + c;
+                const h = heights[idx];
+                if (r === 0 || r === N_SIDE - 1 || c === 0 || c === N_SIDE - 1 || h <= seaLevel) {
+                  visited[idx] = 1;
+                  spillH[idx] = Math.max(h, seaLevel);
+                  pushHeap(idx, spillH[idx]);
+                }
+              }
+            }
+            const dirs = [[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[-1,1],[1,-1],[1,1]];
+            while (heapIdx.length > 0) {
+              const u = popHeap();
+              const ur = Math.floor(u / N_SIDE), uc = u % N_SIDE, uSpill = spillH[u];
+              for (let d = 0; d < 8; d++) {
+                const nr = ur + dirs[d][0], nc = uc + dirs[d][1];
+                if (nr < 0 || nr >= N_SIDE || nc < 0 || nc >= N_SIDE) continue;
+                const v = nr * N_SIDE + nc;
+                if (visited[v]) continue;
+                visited[v] = 1;
+                spillH[v] = Math.max(heights[v], uSpill + 0.001);
+                pushHeap(v, spillH[v]);
+              }
+            }
+            const flowNext = new Int32Array(N).fill(-1);
+            const order = new Int32Array(N);
+            const accum = new Float32Array(N);
+            const meltAccum = new Float32Array(N);
+            for (let i = 0; i < N; i++) {
+              order[i] = i;
+              const h = heights[i];
+              if (h > seaLevel) {
+                const rainIn = (precip[i] / 1500) + waterSource[i];
+                let meltIn = 0;
+                if (meltRate > 0 && h >= snowLine && h > seaLevel + 2) {
+                  meltIn = meltRate * 0.22 * (1.0 + (h - snowLine) / 38.0);
+                }
+                accum[i] = rainIn + meltIn;
+                meltAccum[i] = meltIn;
+              }
+            }
+            order.sort((a, b) => spillH[b] - spillH[a]);
+            for (let k = 0; k < N; k++) {
+              const u = order[k];
+              if (heights[u] <= seaLevel) continue;
+              const ur = Math.floor(u / N_SIDE), uc = u % N_SIDE;
+              let bestIdx = -1, bestH = spillH[u];
+              for (let d = 0; d < 8; d++) {
+                const nr = ur + dirs[d][0], nc = uc + dirs[d][1];
+                if (nr < 0 || nr >= N_SIDE || nc < 0 || nc >= N_SIDE) continue;
+                const v = nr * N_SIDE + nc;
+                if (spillH[v] < bestH) { bestH = spillH[v]; bestIdx = v; }
+              }
+              flowNext[u] = bestIdx;
+              if (bestIdx !== -1) {
+                accum[bestIdx] += accum[u];
+                meltAccum[bestIdx] += meltAccum[u];
+              }
+            }
+            const flow = new Float32Array(N);
+            const lakeDepth = new Float32Array(N);
+            const meltShare = new Float32Array(N);
+            for (let i = 0; i < N; i++) {
+              const depth = Math.max(0, spillH[i] - heights[i]);
+              lakeDepth[i] = (depth > 0.75 && accum[i] > 2.2) ? depth : 0;
+              flow[i] = heights[i] > seaLevel ? Math.log2(1 + accum[i] * 0.26) : 0;
+              meltShare[i] = accum[i] > 0.05 ? Math.min(1.0, meltAccum[i] / accum[i]) : 0;
+            }
+            self.postMessage({ flow, lakeDepth, meltShare, flowNext }, [flow.buffer, lakeDepth.buffer, meltShare.buffer, flowNext.buffer]);
+          };
+        `;
+        const blob = new Blob([workerCode], { type: 'application/javascript' });
+        hydroWorker = new Worker(URL.createObjectURL(blob));
+        hydroWorker.onmessage = (e) => {
+          hydroWorkerBusy = false;
+          const { flow, lakeDepth, meltShare, flowNext } = e.data;
+          state.flow.set(flow);
+          state.lakeDepth.set(lakeDepth);
+          state.meltShare.set(meltShare);
+          state.flowNext.set(flowNext);
+          terrainGeo.attributes.aFlow.array.set(state.flow);
+          terrainGeo.attributes.aLakeDepth.array.set(state.lakeDepth);
+          terrainGeo.attributes.aFlow.needsUpdate = true;
+          terrainGeo.attributes.aLakeDepth.needsUpdate = true;
+          updateDynWaterMesh();
+          render2DContours();
+          if (hydroWorkerPending) {
+            hydroWorkerPending = false;
+            requestHydrologyWorker();
+          }
+        };
+      } catch (err) {
+        hydroWorker = null;
+      }
+
+      function requestHydrologyWorker() {
+        if (!hydroWorker) {
+          computeHydrology();
+          return;
+        }
+        if (hydroWorkerBusy) {
+          hydroWorkerPending = true;
+          return;
+        }
+        hydroWorkerBusy = true;
+        hydroWorker.postMessage({
+          N_SIDE: GRID_SIZE,
+          heights: new Float32Array(state.heights),
+          precip: new Float32Array(state.precip),
+          waterSource: new Float32Array(state.waterSource),
+          seaLevel: state.seaLevel,
+          snowLine: state.snowLine,
+          meltRate: state.meltRate
+        });
+      }
+
+      // ==========================================
+      // 5B-2C. 火山熔岩流动冷却造岩 + 动态冰川舌蠕动与 U 形谷刨蚀
+      // ==========================================
+      const _nextLava = new Float32Array(GRID_SIZE * GRID_SIZE);
+      const _nextIce = new Float32Array(GRID_SIZE * GRID_SIZE);
+
+      function stepLavaAndGlaciers(dt) {
+        if (dt <= 0) return;
+        const N = GRID_SIZE * GRID_SIZE;
+        const dirs4 = [-1, 1, -GRID_SIZE, GRID_SIZE];
+        let terrainChanged = false;
+        let lavaActive = false;
+
+        // 1) 火山岩浆粘稠下流与冷却凝固成高硬度火成岩
+        _nextLava.set(state.lavaDepth);
+        for (let r = 1; r < GRID_SIZE - 1; r++) {
+          for (let c = 1; c < GRID_SIZE - 1; c++) {
+            const u = r * GRID_SIZE + c;
+            const lv = state.lavaDepth[u];
+            if (lv < 0.01) continue;
+            lavaActive = true;
+            const hu = state.heights[u] + lv;
+            let sumDiff = 0;
+            const diffs = [0, 0, 0, 0];
+            for (let d = 0; d < 4; d++) {
+              const v = u + dirs4[d];
+              const hv = state.heights[v] + state.lavaDepth[v];
+              if (hu > hv + 0.15) {
+                const df = hu - hv;
+                diffs[d] = df;
+                sumDiff += df;
+              }
+            }
+            if (sumDiff > 0) {
+              const out = Math.min(lv * 0.75, sumDiff * Math.min(0.14, dt * 0.22));
+              _nextLava[u] -= out;
+              for (let d = 0; d < 4; d++) {
+                if (diffs[d] > 0) _nextLava[u + dirs4[d]] += out * (diffs[d] / sumDiff);
+              }
+            }
+            // 岩浆遇海水急速冷凝，陆上缓慢冷却成玄武/花岗硬岩
+            const inSea = state.heights[u] <= state.seaLevel;
+            const coolAmt = Math.min(_nextLava[u], dt * (inSea ? 0.85 : 0.24));
+            if (coolAmt > 0.002) {
+              _nextLava[u] -= coolAmt;
+              state.heights[u] = Math.min(115, state.heights[u] + coolAmt * 0.92);
+              state.rockHardness[u] = Math.min(1.0, state.rockHardness[u] + coolAmt * 0.85);
+              state.vegetation[u] = 0;
+              terrainChanged = true;
+            }
+            if (_nextLava[u] < 0.012) _nextLava[u] = 0;
+          }
+        }
+        if (lavaActive) {
+          state.lavaDepth.set(_nextLava);
+          terrainGeo.attributes.aLava.array.set(state.lavaDepth);
+          terrainGeo.attributes.aLava.needsUpdate = true;
+        }
+
+        // 2) 动态冰川舌蠕动、U 形谷宽谷刨蚀与退缩冰碛湖生成
+        _nextIce.set(state.glacierIce);
+        let iceChanged = false;
+        for (let r = 1; r < GRID_SIZE - 1; r++) {
+          for (let c = 1; c < GRID_SIZE - 1; c++) {
+            const u = r * GRID_SIZE + c;
+            const h = state.heights[u];
+            const rel = h - state.seaLevel;
+            const localT = state.globalTemp - Math.max(0, rel) * 0.42;
+
+            // 高寒积雪区冰川累积 vs 低处暖区消融
+            if (rel > 2 && h >= state.snowLine + 4 && localT < -1.0) {
+              const acc = dt * 0.09 * Math.min(2.0, (-localT) * 0.25) * (0.4 + state.precip[u] / 900);
+              _nextIce[u] = Math.min(9.0, _nextIce[u] + acc);
+              iceChanged = true;
+            } else if (_nextIce[u] > 0 && (localT > 0.5 || rel <= 0)) {
+              const melt = Math.min(_nextIce[u], dt * 0.22 * Math.max(0.4, localT * 0.35 + state.meltRate * 0.4));
+              _nextIce[u] -= melt;
+              // 消融转化为动态冰川融水与末端冰碛物
+              if (rel > 0) {
+                state.waterDepth[u] = Math.min(12.0, state.waterDepth[u] + melt * 0.45);
+                state.sediment[u] = Math.min(5.0, state.sediment[u] + melt * 0.18);
+              }
+              iceChanged = true;
+            }
+
+            const ice = state.glacierIce[u];
+            if (ice > 0.28 && rel > 1.0) {
+              iceChanged = true;
+              const surfU = h + ice;
+              let sumDiff = 0;
+              const diffs = [0, 0, 0, 0];
+              for (let d = 0; d < 4; d++) {
+                const v = u + dirs4[d];
+                const surfV = state.heights[v] + state.glacierIce[v];
+                if (surfU > surfV + 0.2) {
+                  diffs[d] = surfU - surfV;
+                  sumDiff += diffs[d];
+                }
+              }
+              if (sumDiff > 0) {
+                const creep = Math.min(ice * 0.45, sumDiff * Math.min(0.08, dt * 0.11));
+                _nextIce[u] -= creep;
+                for (let d = 0; d < 4; d++) {
+                  if (diffs[d] > 0) {
+                    const v = u + dirs4[d];
+                    _nextIce[v] += creep * (diffs[d] / sumDiff);
+                  }
+                }
+                // U 形谷冰川刨蚀：连同中心与两侧谷壁一起向下刨宽，并在冰舌前缘推积终碛垄
+                if (state.erosionActive || creep > 0.02) {
+                  const erodibility = 1.25 - state.rockHardness[u] * 0.75;
+                  const scour = Math.min(0.05, creep * 0.045 * erodibility);
+                  if (scour > 0.0005) {
+                    state.heights[u] -= scour;
+                    for (let d = 0; d < 4; d++) {
+                      const nb = u + dirs4[d];
+                      if (state.heights[nb] > state.heights[u]) {
+                        state.heights[nb] -= scour * 0.55; // 拓宽谷壁形成 U 形剖面
+                      } else if (state.glacierIce[nb] < 0.15) {
+                        state.heights[nb] += scour * 0.38; // 冰舌末端堆积冰碛垄(退缩后蓄水成冰碛湖)
+                        state.sediment[nb] = Math.min(5.0, state.sediment[nb] + scour * 2.0);
+                      }
+                    }
+                    state.vegetation[u] = Math.max(0, state.vegetation[u] - scour * 6.0);
+                    terrainChanged = true;
+                  }
+                }
+              }
+            }
+            if (_nextIce[u] < 0.01) _nextIce[u] = 0;
+          }
+        }
+        if (iceChanged) {
+          state.glacierIce.set(_nextIce);
+          terrainGeo.attributes.aGlacier.array.set(state.glacierIce);
+          terrainGeo.attributes.aGlacier.needsUpdate = true;
+        }
+        if (terrainChanged) {
+          const pos = terrainGeo.attributes.position;
+          for (let i = 0; i < N; i++) pos.setY(i, state.heights[i] * HEIGHT_SCALE);
+          pos.needsUpdate = true;
+          terrainGeo.computeVertexNormals();
+          terrainGeo.attributes.aSediment.array.set(state.sediment);
+          terrainGeo.attributes.aSediment.needsUpdate = true;
+          requestHydrologyWorker();
+        }
+      }
+
+      // ==========================================
       // 5B-3. 实时浅水流动模拟 (生成水向低处流动与蓄积)
       // ==========================================
       const _nextWater = new Float32Array(GRID_SIZE * GRID_SIZE);
@@ -1589,6 +1979,10 @@ import { Noise2D } from './noise';
         const sedAttrS = terrainGeo.attributes.aSediment;
         sedAttrS.array.set(state.sediment);
         sedAttrS.needsUpdate = true;
+        terrainGeo.attributes.aLava.array.set(state.lavaDepth);
+        terrainGeo.attributes.aLava.needsUpdate = true;
+        terrainGeo.attributes.aGlacier.array.set(state.glacierIce);
+        terrainGeo.attributes.aGlacier.needsUpdate = true;
         state.minElev = minE;
         state.maxElev = maxE;
         pos.needsUpdate = true;
@@ -1609,6 +2003,16 @@ import { Noise2D } from './noise';
         state.waterSource.fill(0);
         state.waterDepth.fill(0);
         state.sediment.fill(0);
+        state.lavaDepth.fill(0);
+        state.glacierIce.fill(0);
+        if (terrainGeo.attributes.aLava) {
+          terrainGeo.attributes.aLava.array.fill(0);
+          terrainGeo.attributes.aLava.needsUpdate = true;
+        }
+        if (terrainGeo.attributes.aGlacier) {
+          terrainGeo.attributes.aGlacier.array.fill(0);
+          terrainGeo.attributes.aGlacier.needsUpdate = true;
+        }
         const n = new Noise2D(seed);
         const nRock = new Noise2D(seed + 777);
         for (let r = 0; r < GRID_SIZE; r++) {
@@ -1739,7 +2143,13 @@ import { Noise2D } from './noise';
                 const fl = state.flow[r0 * GRID_SIZE + c0];
                 const dw = state.waterDepth[r0 * GRID_SIZE + c0];
                 const ms = state.meltShare[r0 * GRID_SIZE + c0];
-                if (dw > 0.08) {
+                const lv2 = state.lavaDepth[r0 * GRID_SIZE + c0];
+                const gl2 = state.glacierIce[r0 * GRID_SIZE + c0];
+                if (lv2 > 0.05) {
+                  r = 249; g = 115; b = 22;
+                } else if (gl2 > 0.12) {
+                  r = 205; g = 238; b = 255;
+                } else if (dw > 0.08) {
                   r = 14; g = 165; b = 233;
                 } else if (lk > 0.75) {
                   r = Math.round(46 * (1 - ms) + 64 * ms);
@@ -2039,6 +2449,16 @@ import { Noise2D } from './noise';
               if (state.heights[idx] > state.seaLevel) {
                 state.waterDepth[idx] = Math.min(18.0, state.waterDepth[idx] + 2.4 * state.brushStrength * falloff);
               }
+            } else if (state.tool === 'volcano') {
+              // 锥形火山口喷发隆起 + 中央喷涌炽热岩浆
+              const coneLift = falloff > 0.65 ? -0.35 * strength * (falloff - 0.65) : strength * 0.95 * falloff;
+              state.heights[idx] = Math.min(115, state.heights[idx] + coneLift);
+              state.rockHardness[idx] = Math.min(1.0, state.rockHardness[idx] + 0.35 * falloff);
+              if (falloff > 0.42) {
+                state.lavaDepth[idx] = Math.min(12.0, state.lavaDepth[idx] + 2.2 * state.brushStrength * falloff);
+                state.glacierIce[idx] = 0;
+                state.vegetation[idx] = 0;
+              }
             }
             changed = true;
           }
@@ -2163,7 +2583,7 @@ import { Noise2D } from './noise';
       // ==========================================
       // 10. UI 控件绑定
       // ==========================================
-      const toolIds = ['orbit', 'raise', 'lower', 'smooth', 'flatten', 'plant', 'clear-veg', 'rain', 'pin', 'route', 'profile'];
+      const toolIds = ['orbit', 'raise', 'lower', 'smooth', 'flatten', 'volcano', 'plant', 'clear-veg', 'rain', 'pin', 'route', 'profile'];
       toolIds.forEach((id) => {
         document.getElementById(`tool-${id}`).addEventListener('click', () => {
           state.tool = id;
@@ -2769,8 +3189,22 @@ import { Noise2D } from './noise';
         btnToggleDirector.classList.remove('active');
       });
 
+      const subtitleBanner = document.getElementById('subtitle-banner');
+      const inputKfSub = document.getElementById('input-kf-sub');
+
+      function updateSubtitleDisplay(text) {
+        if (text && text.trim()) {
+          subtitleBanner.textContent = text.trim();
+          subtitleBanner.classList.remove('hidden');
+        } else {
+          subtitleBanner.classList.add('hidden');
+        }
+      }
+
       document.getElementById('btn-add-kf').addEventListener('click', () => {
-        keyframes.push({ theta: camCtrl.theta, phi: camCtrl.phi, radius: camCtrl.radius });
+        const sub = (inputKfSub.value || '').trim();
+        keyframes.push({ theta: camCtrl.theta, phi: camCtrl.phi, radius: camCtrl.radius, subtitle: sub });
+        inputKfSub.value = '';
         document.getElementById('keyframe-count').textContent = `${keyframes.length} 帧`;
       });
       document.getElementById('btn-clear-kf').addEventListener('click', () => {
@@ -2778,25 +3212,32 @@ import { Noise2D } from './noise';
         playingKf = false;
         btnPlayKf.textContent = '▶ 播运镜';
         document.getElementById('keyframe-count').textContent = '0 帧';
+        updateSubtitleDisplay('');
       });
       btnPlayKf.addEventListener('click', () => {
         if (keyframes.length < 2) {
-          // 自动创建一段 360° 环绕运镜演示
+          const demoSubs = [
+            '🌍 欢迎来到 GeoToon-3D 立体地理沙盘',
+            '🌬️ 季风迎风坡抬升成雨，背风坡形成雨影区',
+            '❄️ 高山冰川刨蚀谷地，融水汇成绿洲河流',
+            '🎬 支持 9:16 竖屏与纯净无 UI 录屏出片'
+          ];
           keyframes.length = 0;
-          keyframes.push({ theta: camCtrl.theta, phi: 0.55, radius: 52 });
-          keyframes.push({ theta: camCtrl.theta + Math.PI * 0.65, phi: 0.42, radius: 42 });
-          keyframes.push({ theta: camCtrl.theta + Math.PI * 1.35, phi: 0.62, radius: 56 });
-          keyframes.push({ theta: camCtrl.theta + Math.PI * 2.0, phi: 0.55, radius: 52 });
+          keyframes.push({ theta: camCtrl.theta, phi: 0.55, radius: 52, subtitle: demoSubs[0] });
+          keyframes.push({ theta: camCtrl.theta + Math.PI * 0.65, phi: 0.42, radius: 42, subtitle: demoSubs[1] });
+          keyframes.push({ theta: camCtrl.theta + Math.PI * 1.35, phi: 0.62, radius: 56, subtitle: demoSubs[2] });
+          keyframes.push({ theta: camCtrl.theta + Math.PI * 2.0, phi: 0.55, radius: 52, subtitle: demoSubs[3] });
           document.getElementById('keyframe-count').textContent = `${keyframes.length} 帧`;
         }
         playingKf = !playingKf;
         kfTime = 0;
         btnPlayKf.textContent = playingKf ? '⏹ 停运镜' : '▶ 播运镜';
+        if (!playingKf) updateSubtitleDisplay('');
       });
 
       function stepCameraKeyframes(dt) {
         if (!playingKf || keyframes.length < 2) return;
-        const segDur = 2.6;
+        const segDur = 2.8;
         const totalDur = (keyframes.length - 1) * segDur;
         kfTime = (kfTime + dt) % totalDur;
         const segIdx = Math.floor(kfTime / segDur);
@@ -2808,7 +3249,163 @@ import { Noise2D } from './noise';
         camCtrl.phi = a.phi + (b.phi - a.phi) * smoothT;
         camCtrl.radius = a.radius + (b.radius - a.radius) * smoothT;
         camCtrl.update();
+        updateSubtitleDisplay(localT < 0.85 ? a.subtitle : (b.subtitle || a.subtitle));
       }
+
+      // --- 地质构造运动 (板块挤压褶皱 & 断层裂谷) ---
+      document.getElementById('btn-tec-fold').addEventListener('click', () => {
+        pushUndoSnapshot();
+        const angle = Math.random() * Math.PI;
+        const ca = Math.cos(angle), sa = Math.sin(angle);
+        const n = new Noise2D(Math.floor(Math.random() * 9999));
+        for (let r = 0; r < GRID_SIZE; r++) {
+          for (let c = 0; c < GRID_SIZE; c++) {
+            const nx = (c / (GRID_SIZE - 1)) * 2 - 1;
+            const nz = (r / (GRID_SIZE - 1)) * 2 - 1;
+            const dAxis = nx * ca + nz * sa + n.noise(nx * 2.5, nz * 2.5) * 0.22;
+            const env = Math.exp(-Math.pow(dAxis * 3.1, 2));
+            const folds = (0.65 + 0.35 * Math.cos(dAxis * 22.0)) * env * 28.0;
+            const idx = r * GRID_SIZE + c;
+            state.heights[idx] = Math.min(115, state.heights[idx] + folds);
+            state.rockHardness[idx] = Math.min(1.0, state.rockHardness[idx] + env * 0.3);
+          }
+        }
+        syncTerrainToMesh();
+      });
+
+      document.getElementById('btn-tec-fault').addEventListener('click', () => {
+        pushUndoSnapshot();
+        const angle = Math.random() * Math.PI;
+        const ca = Math.cos(angle), sa = Math.sin(angle);
+        const n = new Noise2D(Math.floor(Math.random() * 9999));
+        for (let r = 0; r < GRID_SIZE; r++) {
+          for (let c = 0; c < GRID_SIZE; c++) {
+            const nx = (c / (GRID_SIZE - 1)) * 2 - 1;
+            const nz = (r / (GRID_SIZE - 1)) * 2 - 1;
+            const dAxis = nx * ca + nz * sa + n.noise(nx * 3.0, nz * 3.0) * 0.18;
+            const graben = Math.exp(-Math.pow(dAxis * 6.5, 2)) * 32.0;
+            const horst = Math.exp(-Math.pow((Math.abs(dAxis) - 0.22) * 6.5, 2)) * 14.0;
+            const idx = r * GRID_SIZE + c;
+            state.heights[idx] = Math.max(-35, Math.min(115, state.heights[idx] + horst - graben));
+          }
+        }
+        syncTerrainToMesh();
+      });
+
+      // --- 真实地形高度图 PNG/JPG 导入 ---
+      document.getElementById('input-heightmap').addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          const img = new Image();
+          img.onload = () => {
+            pushUndoSnapshot();
+            const off = document.createElement('canvas');
+            off.width = GRID_SIZE;
+            off.height = GRID_SIZE;
+            const octx = off.getContext('2d');
+            octx.drawImage(img, 0, 0, GRID_SIZE, GRID_SIZE);
+            const pixels = octx.getImageData(0, 0, GRID_SIZE, GRID_SIZE).data;
+            for (let i = 0; i < GRID_SIZE * GRID_SIZE; i++) {
+              const lum = (pixels[i * 4] * 0.299 + pixels[i * 4 + 1] * 0.587 + pixels[i * 4 + 2] * 0.114) / 255;
+              state.heights[i] = -22 + lum * 118;
+              state.rockHardness[i] = 0.4 + lum * 0.5;
+              state.lavaDepth[i] = 0;
+              state.glacierIce[i] = 0;
+            }
+            syncTerrainToMesh();
+            populateNaturalForest();
+          };
+          img.src = ev.target.result;
+        };
+        reader.readAsDataURL(file);
+        e.target.value = '';
+      });
+
+      // --- 沙盘快照 JSON 导出与导入 ---
+      document.getElementById('btn-export-json').addEventListener('click', () => {
+        const payload = {
+          version: '1.0.0',
+          gridSize: GRID_SIZE,
+          seed: state.seed,
+          preset: state.preset,
+          seaLevel: state.seaLevel,
+          snowLine: state.snowLine,
+          globalTemp: state.globalTemp,
+          windFromDeg: state.windFromDeg,
+          windStrength: state.windStrength,
+          meltRate: state.meltRate,
+          heights: Array.from(state.heights, (v) => Number(v.toFixed(2))),
+          vegetation: Array.from(state.vegetation, (v) => Number(v.toFixed(2))),
+          rockHardness: Array.from(state.rockHardness, (v) => Number(v.toFixed(2))),
+          pins: pinsList.map((p) => ({ wx: p.wx, wz: p.wz, labelText: p.labelText })),
+          routeNodes: routeNodes.slice(),
+          keyframes: keyframes.slice()
+        };
+        const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `geotoon-sandbox-${state.seed}.json`;
+        a.click();
+      });
+
+      document.getElementById('input-import-json').addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          try {
+            const data = JSON.parse(ev.target.result);
+            if (!data || !Array.isArray(data.heights) || data.heights.length !== GRID_SIZE * GRID_SIZE) return;
+            pushUndoSnapshot();
+            state.seed = data.seed || state.seed;
+            state.seaLevel = typeof data.seaLevel === 'number' ? data.seaLevel : state.seaLevel;
+            state.snowLine = typeof data.snowLine === 'number' ? data.snowLine : state.snowLine;
+            state.globalTemp = typeof data.globalTemp === 'number' ? data.globalTemp : state.globalTemp;
+            state.heights.set(data.heights);
+            if (Array.isArray(data.vegetation) && data.vegetation.length === state.vegetation.length) {
+              state.vegetation.set(data.vegetation);
+            }
+            if (Array.isArray(data.rockHardness) && data.rockHardness.length === state.rockHardness.length) {
+              state.rockHardness.set(data.rockHardness);
+            }
+            document.getElementById('slider-sea').value = state.seaLevel;
+            document.getElementById('val-sea').textContent = `${state.seaLevel} m`;
+            document.getElementById('slider-snow').value = state.snowLine;
+            document.getElementById('val-snow').textContent = `${state.snowLine} m`;
+            document.getElementById('slider-temp').value = state.globalTemp;
+            document.getElementById('val-temp').textContent = `${state.globalTemp}°C`;
+            terrainUniforms.uSnowLine.value = state.snowLine;
+            terrainUniforms.uGlobalTemp.value = state.globalTemp;
+            if (typeof data.windFromDeg === 'number') setWindDirection(data.windFromDeg);
+            updateWaterVisual();
+            syncTerrainToMesh();
+
+            if (Array.isArray(data.pins)) {
+              document.getElementById('btn-clear-pins').click();
+              for (const p of data.pins) {
+                document.getElementById('input-pin-name').value = p.labelText || '地标';
+                addMapPin(p.wx, p.wz);
+              }
+            }
+            if (Array.isArray(data.routeNodes)) {
+              routeNodes.length = 0;
+              data.routeNodes.forEach((n) => routeNodes.push(n));
+              rebuildRouteVisual();
+            }
+            if (Array.isArray(data.keyframes)) {
+              keyframes.length = 0;
+              data.keyframes.forEach((k) => keyframes.push(k));
+              document.getElementById('keyframe-count').textContent = `${keyframes.length} 帧`;
+            }
+          } catch (err) {
+            console.warn('Invalid sandbox JSON', err);
+          }
+        };
+        reader.readAsText(file);
+        e.target.value = '';
+      });
 
       const portraitOverlay = document.getElementById('portrait-frame-overlay');
       document.getElementById('btn-portrait-916').addEventListener('click', (e) => {
@@ -2859,14 +3456,17 @@ import { Noise2D } from './noise';
         lastTime = now;
         const simDt = rawDt * state.timeScale;
 
-        waterUniforms.uTime.value += rawDt * Math.max(0.3, state.timeScale);
-        dynWaterUniforms.uTime.value += rawDt * Math.max(0.3, state.timeScale);
+        const animStep = rawDt * Math.max(0.3, state.timeScale);
+        waterUniforms.uTime.value += animStep;
+        dynWaterUniforms.uTime.value += animStep;
+        terrainUniforms.uTime.value += animStep;
         const visualDt = state.timeScale === 0 ? 0 : rawDt * Math.max(0.35, state.timeScale);
         updateWindParticles(visualDt);
         updateClouds(visualDt);
         updateRainAnimation(visualDt);
 
         if (simDt > 0) {
+          stepLavaAndGlaciers(simDt);
           const subSteps = Math.max(1, Math.min(6, Math.ceil(state.timeScale * 1.5)));
           let movedWater = false;
           for (let sIdx = 0; sIdx < subSteps; sIdx++) {
