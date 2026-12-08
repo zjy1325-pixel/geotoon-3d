@@ -10,7 +10,7 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
       // ==========================================
       // 2. 全局沙盘状态
       // ==========================================
-      const GRID_SIZE = 112;
+      const GRID_SIZE = 96;
       const WORLD_SIZE = 40;
       const HEIGHT_SCALE = 0.16;
       const BASE_BOTTOM = -7.0;
@@ -150,28 +150,14 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
           attribute float aGlacier;
           varying vec3 vNormal;
           varying vec3 vWorldPos;
-          varying float vElev;
-          varying float vPrecip;
-          varying float vFlow;
-          varying float vLakeDepth;
-          varying float vDynWater;
-          varying float vSediment;
-          varying float vLava;
-          varying float vGlacier;
-          varying float vLava;
-          varying float vGlacier;
+          varying vec4 vData1;
+          varying vec4 vData2;
           void main() {
             vNormal = normalize(normal);
             vec4 wp = modelMatrix * vec4(position, 1.0);
             vWorldPos = wp.xyz;
-            vElev = position.y / ${HEIGHT_SCALE.toFixed(4)};
-            vPrecip = aPrecip;
-            vFlow = aFlow;
-            vLakeDepth = aLakeDepth;
-            vDynWater = aDynWater;
-            vSediment = aSediment;
-            vLava = aLava;
-            vGlacier = aGlacier;
+            vData1 = vec4(position.y / ${HEIGHT_SCALE.toFixed(4)}, aPrecip, aFlow, aLakeDepth);
+            vData2 = vec4(aDynWater, aSediment, aLava, aGlacier);
             gl_Position = projectionMatrix * viewMatrix * wp;
           }
         `,
@@ -193,14 +179,10 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
 
           varying vec3 vNormal;
           varying vec3 vWorldPos;
-          varying float vElev;
-          varying float vPrecip;
-          varying float vFlow;
-          varying float vLakeDepth;
-          varying float vDynWater;
-          varying float vSediment;
+          varying vec4 vData1;
+          varying vec4 vData2;
 
-          vec3 getBiomeColor(float h) {
+          vec3 getBiomeColor(float h, float vPrecip, float vFlow, float vSediment) {
             float rel = h - uSeaLevel;
             if (rel < -6.0) return vec3(0.22, 0.49, 0.72);
             if (rel < 0.0)  return vec3(0.45, 0.73, 0.85);
@@ -248,7 +230,16 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
           }
 
           void main() {
-            vec3 base = uShowPrecip > 0.5 ? getPrecipColor3D(vPrecip) : getBiomeColor(vElev);
+            float vElev = vData1.x;
+            float vPrecip = vData1.y;
+            float vFlow = vData1.z;
+            float vLakeDepth = vData1.w;
+            float vDynWater = vData2.x;
+            float vSediment = vData2.y;
+            float vLava = vData2.z;
+            float vGlacier = vData2.w;
+
+            vec3 base = uShowPrecip > 0.5 ? getPrecipColor3D(vPrecip) : getBiomeColor(vElev, vPrecip, vFlow, vSediment);
 
             // 动态冰川冰舌覆盖 (浅冰蓝赛璐珞光泽 + 冰裂隙条纹)
             if (vGlacier > 0.08 && uShowPrecip < 0.5) {
