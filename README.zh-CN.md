@@ -2,7 +2,7 @@
 
 [English](./README.md)
 
-**GeoToon-3D** 是一个零外部资产、纯程序化生成的 **3D 卡通描边交互式地理与地球系统演化沙盘**（基于 **Three.js + TypeScript + Vite**），集成了板块火山地质、季风冰川水文模拟与科普视频推演工作室。
+**GeoToon-3D** 是一个零外部资产、纯程序化生成的 **3D 卡通描边交互式地理与地球系统演化沙盘**（基于 **Three.js + 原生 ES Modules**），集成了板块火山地质、季风冰川水文模拟与科普视频推演工作室。
 
 ## ✨ 核心功能
 
@@ -17,25 +17,21 @@
 
 ```text
 src/
-├── main.ts                  # 3D 卡通描边渲染管线、自定义着色器、交互笔刷与界面
-├── noise.ts                 # 可复现伪随机种子与 2D FBM 噪声
-├── terrain/tectonics.ts     # 板块挤压褶皱与断层裂谷构造算法
-├── climate/biomes.ts        # 气温/降水生物群系分类与风向罗盘工具
-├── hydrology/hydroWorker.ts # Web Worker 后台洼地蓄水与河网汇流演算
-└── studio/snapshot.ts       # 灰度高度图 PNG/JPG 解析与存档工具
+├── main.js                  # 3D 卡通描边渲染管线、自定义着色器、交互笔刷与界面
+├── noise.js                 # 可复现伪随机种子与 2D FBM 噪声
+├── terrain/tectonics.js     # 板块挤压褶皱与断层裂谷构造算法
+├── climate/biomes.js        # 气温/降水生物群系分类与风向罗盘工具
+├── hydrology/hydroWorker.js # Web Worker 后台洼地蓄水与河网汇流演算
+└── studio/snapshot.js       # 灰度高度图 PNG/JPG 解析与存档工具
 ```
 
 ## 🚀 本地运行
 
+可直接通过任意静态服务器托管运行，或使用 Vite 启动开发服务器：
+
 ```bash
 npm install
 npm run dev
-```
-
-构建生产版本：
-
-```bash
-npm run build
 ```
 
 ## 📄 开源协议

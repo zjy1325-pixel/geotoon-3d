@@ -2,7 +2,7 @@
 
 [简体中文](./README.zh-CN.md)
 
-**GeoToon-3D** is a zero-asset, procedural 3D cel-shaded geography sandbox & Earth-system simulator built with **Three.js + TypeScript + Vite**, combining interactive terrain tectonics, climate/hydrology evolution, and geography storytelling.
+**GeoToon-3D** is a zero-asset, procedural 3D cel-shaded geography sandbox & Earth-system simulator built with **Three.js + ES Modules**, combining interactive terrain tectonics, climate/hydrology evolution, and geography storytelling.
 
 ## ✨ Features
 
@@ -17,25 +17,21 @@
 
 ```text
 src/
-├── main.ts                  # 3D cel-shaded renderer, shaders, brushes & UI
-├── noise.ts                 # Seeded PRNG & 2D FBM procedural noise
-├── terrain/tectonics.ts     # Plate folding & rift faulting generators
-├── climate/biomes.ts        # Climate biome classification & compass utils
-├── hydrology/hydroWorker.ts # Web Worker Priority-Flood lakes & D8 river network
-└── studio/snapshot.ts       # Heightmap PNG/JPG importer & sandbox serialization
+├── main.js                  # 3D cel-shaded renderer, shaders, brushes & UI
+├── noise.js                 # Seeded PRNG & 2D FBM procedural noise
+├── terrain/tectonics.js     # Plate folding & rift faulting generators
+├── climate/biomes.js        # Climate biome classification & compass utils
+├── hydrology/hydroWorker.js # Web Worker Priority-Flood lakes & D8 river network
+└── studio/snapshot.js       # Heightmap PNG/JPG importer & sandbox serialization
 ```
 
 ## 🚀 Quick Start
 
+Open via any static HTTP server (or GitHub Pages directly without a build step), or run with Vite:
+
 ```bash
 npm install
 npm run dev
-```
-
-Build for production:
-
-```bash
-npm run build
 ```
 
 ## 📄 License
