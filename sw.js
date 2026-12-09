@@ -1,4 +1,4 @@
-const CACHE_NAME = 'geotoon-3d-pwa-v1.1';
+const CACHE_NAME = 'geotoon-3d-pwa-v1.2';
 const CORE_ASSETS = [
   './',
   './index.html',

@@ -188,6 +188,9 @@
         <button id="btn-toggle-2d" class="cartoon-btn active rounded-lg px-1.5 py-1 text-[11px] font-semibold bg-white flex items-center gap-1" title="显示/隐藏右侧总地图">
           <span>🗺️</span><span class="hidden sm:inline">总地图</span>
         </button>
+        <button id="btn-lang" class="cartoon-btn rounded-lg px-1.5 py-1 text-[11px] font-bold bg-violet-100 hover:bg-violet-200 flex items-center gap-1" title="切换语言 / Switch Language">
+          <span>🌐</span><span id="lang-label">中文</span>
+        </button>
       </div>
     </div>
   </header>
@@ -361,7 +364,7 @@
       <button id="btn-reset-cam" class="cartoon-btn rounded-lg py-1 text-[11px] font-semibold bg-slate-100 hover:bg-slate-200">🎯 复位</button>
       <button id="btn-flat-terrain" class="cartoon-btn rounded-lg py-1 text-[11px] font-semibold bg-slate-100 hover:bg-slate-200">⬜ 平地</button>
     </div>
-    <button id="btn-install-pwa" class="cartoon-btn w-full rounded-lg py-1.5 text-xs font-bold bg-indigo-100 hover:bg-indigo-200 flex items-center justify-center gap-1">
+    <button id="btn-install-pwa" data-pwa-install="1" class="cartoon-btn w-full rounded-lg py-1.5 text-xs font-bold bg-indigo-100 hover:bg-indigo-200 flex items-center justify-center gap-1">
       <span>📲</span><span>安装到主屏幕 (PWA 离线版)</span>
     </button>
   </aside>
@@ -480,11 +483,12 @@
   <div id="pwa-ios-toast" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4">
     <div class="cartoon-panel rounded-2xl p-4 max-w-xs w-full space-y-2.5 text-center">
       <div class="text-2xl">📲</div>
-      <h3 class="font-bold text-sm text-slate-900">添加到主屏幕（全屏离线 App）</h3>
+      <h3 class="font-bold text-sm text-slate-900">添加到主屏幕 / Add to Home Screen</h3>
       <p class="text-xs text-slate-600 leading-relaxed">
-        在 iPhone Safari 中，点击底部工具栏的 <strong>分享图标 ⬆️</strong>，向下滑动选择 <strong>「添加到主屏幕」</strong> 即可像原生 App 一样全屏运行。
+        在 iPhone Safari 中点击底部 <strong>分享图标 ⬆️</strong> → 选择 <strong>「添加到主屏幕」</strong> 即可全屏离线运行。<br/>
+        (iOS Safari: Tap <strong>Share ⬆️</strong> → <strong>Add to Home Screen</strong>)
       </p>
-      <button id="btn-close-pwa-toast" class="cartoon-btn w-full rounded-lg py-1.5 text-xs font-bold bg-amber-300">知道了</button>
+      <button id="btn-close-pwa-toast" class="cartoon-btn w-full rounded-lg py-1.5 text-xs font-bold bg-amber-300">OK</button>
     </div>
   </div>
   <script type="module" src="./src/main.js"></script>

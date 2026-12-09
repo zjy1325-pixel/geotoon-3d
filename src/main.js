@@ -1331,7 +1331,7 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
         });
 
         const covPct = landCells > 0 ? Math.round((vegSum / landCells) * 100) : 0;
-        document.getElementById('val-veg-cov').textContent = `覆盖: ${covPct}%`;
+        const covLbl = (typeof I18N !== 'undefined' && I18N[currentLang]) ? I18N[currentLang].labels.covPrefix : '覆盖'; document.getElementById('val-veg-cov').textContent = `${covLbl}: ${covPct}%`;
       }
 
       // ==========================================
@@ -2413,7 +2413,7 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
         } else if (state.mapMode === 'biome') {
           const b = classifyBiome(idx2);
           const lt = Math.round(state.globalTemp - Math.max(0, state.heights[idx2] - state.seaLevel) * 0.42);
-          document.getElementById('contour-hover-elev').textContent = `${b.name} ${lt}°C`;
+          const bName = (typeof I18N !== 'undefined' && I18N[currentLang] && I18N[currentLang].biomes[b.name]) || b.name; document.getElementById('contour-hover-elev').textContent = `${bName} ${lt}°C`;
         } else {
           document.getElementById('contour-hover-elev').textContent = `${state.heights[idx2].toFixed(1)} m`;
         }
@@ -2829,7 +2829,7 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
       generateTerrain(state.seed, state.preset);
 
       function getCompassName(deg) {
-        const dirs = ['北风', '东北风', '东风', '东南风', '南风', '西南风', '西风', '西北风'];
+        const dirs = (typeof I18N !== 'undefined' && I18N[currentLang]) ? I18N[currentLang].compass : ['北风', '东北风', '东风', '东南风', '南风', '西南风', '西风', '西北风'];
         return dirs[Math.round(deg / 45) % 8];
       }
 
@@ -3522,7 +3522,328 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
       let ecoAccum = 0;
       let map2dAccum = 0;
       function animate(now) {
-        requestAnimationFrame(animate);
+        // ==========================================
+      // 11B. 多语言国际化支持 (简体中文 / English / 日本語)
+      // ==========================================
+      const I18N = {
+        zh: {
+          code: 'zh-CN', label: '中文', title: 'GeoToon-3D 地理沙盘',
+          tools: {
+            'tool-orbit': ['👆', '旋转'], 'tool-raise': ['⛰️', '隆起'], 'tool-lower': ['🕳️', '下陷'],
+            'tool-smooth': ['〰️', '平滑'], 'tool-flatten': ['📏', '夷平'], 'tool-volcano': ['🌋', '火山'],
+            'tool-plant': ['🌲', '植树'], 'tool-clear-veg': ['🪓', '砍伐'], 'tool-rain': ['💧', '生成水'],
+            'tool-lake': ['🏞️', '造湖'], 'btn-undo': ['↩️', '撤销'], 'btn-random': ['🎲', '随机'],
+            'btn-top-wind': ['🌬️', '季风'], 'btn-top-clouds': ['☁️', '云层'], 'btn-top-rain-anim': ['☔', '降雨'],
+            'btn-top-precip': ['🌧️', '降水量'], 'btn-top-rivers': ['🏞️', '河湖'], 'btn-top-erosion': ['🌊', '水土流失'],
+            'btn-toggle-settings': ['⚙️', '参数'], 'btn-toggle-2d': ['🗺️', '总地图'],
+            'tool-pin': ['📍', '图钉'], 'tool-route': ['🚩', '路线'], 'tool-profile': ['📐', '剖面'],
+            'btn-toggle-director': ['🎬', '导演室']
+          },
+          presets: {
+            archipelago: '🏝️ 群岛山脉', volcano: '🌋 孤峰火山', canyon: '🏜️ 峡谷盆地',
+            hills: '🌿 丘陵平原', corridor: '🏔️ 河西走廊', rift: '⚡ 东非裂谷'
+          },
+          buttons: {
+            'btn-tec-fold': '⛰️ 板块挤压', 'btn-tec-fault': '⚡ 断层张裂',
+            'btn-export-json': '💾 导出', 'btn-auto-forest': '🌳 自然生林', 'btn-storm-erosion': '⛈️ 暴雨冲刷',
+            'btn-drain-water': '🧹 排积水', 'btn-reset-cam': '🎯 复位', 'btn-flat-terrain': '⬜ 平地',
+            'btn-toggle-2d-contours': '等值线', 'tab-map-elev': '⛰️ 等高线', 'tab-map-precip': '🌧️ 降水',
+            'tab-map-biome': '🌿 生态', 'btn-clear-pins': '清钉', 'btn-clear-route': '清空路线',
+            'btn-add-kf': '+ 记机位', 'btn-play-kf': '▶ 播运镜', 'btn-stop-kf': '⏹ 停运镜',
+            'btn-clear-kf': '清空帧', 'btn-portrait-916': '📱 9:16 竖屏框', 'btn-clean-mode': '👁️ 纯净录屏',
+            'btn-exit-clean': '👁️ 退出纯净录屏 (H)'
+          },
+          compass: ['北风', '东北风', '东风', '东南风', '南风', '西南风', '西风', '西北风'],
+          biomes: {
+            '海洋': '海洋', '冰川雪原': '冰川雪原', '寒带冻原': '寒带冻原', '高山裸岩': '高山裸岩',
+            '热带荒漠': '热带荒漠', '温带戈壁': '温带戈壁', '稀树草原': '稀树草原', '温带草原': '温带草原',
+            '热带雨林': '热带雨林', '寒温针叶林': '寒温针叶林', '温带阔叶林': '温带阔叶林'
+          },
+          labels: {
+            presetTitle: '地貌预设', heightmapBtn: '📥 高度图', importBtn: '📂 导入',
+            brushRadius: '笔刷半径', brushStrength: '笔刷强度',
+            chk3dContours: '3D 表面等高线', chkWater: '海平面',
+            contourInt: '等高距', seaLevel: '海平面高度', globalTemp: '🌡️ 全球气温',
+            snowLine: '雪线高度', meltRate: '❄️ 冰雪融水速率',
+            chkWind: '🌬️ 季风粒子', chk3dPrecip: '3D 降水分布', chkClouds: '☁️ 3D 云层', chkRain: '☔ 降水动画',
+            windDir: '季风来向', windStr: '季风强度', precipInt: '等降水量距',
+            timeScale: '⏱️ 模拟时间倍率', chkAutoEco: '🌱 生态自动演替', erosionRate: '水土流失速率',
+            mapTitle: '🗺️ 总地图', profileTitle: '📐 地形剖面图', directorTitle: '🎬 科普导演与标注室',
+            pinLabel: '📍 新图钉地名', kfTitle: '🎥 运镜与解说字幕',
+            hintBar: '左键操作 · 右键旋转 · 滚轮缩放',
+            elevPrefix: '海拔', cursorPrefix: '指针', covPrefix: '覆盖',
+            routePrefix: '🚩 路线节点', kfUnit: '帧', paused: '暂停',
+            pinPlaceholder: '主峰关隘', subPlaceholder: '输入当前机位解说词(可选)...',
+            installPwa: '安装到主屏幕 (PWA 离线版)',
+            legendElev: '<span>细线: 1x 等高距</span><span class="font-bold text-slate-900">粗线: 5x 主等高线</span>',
+            legendPrecip: '<span>黄: 干燥雨影</span><span class="font-bold text-sky-700">蓝: 迎风多雨</span>',
+            legendBiome: '<span>黄: 荒漠/草原</span><span class="font-bold text-emerald-700">深绿: 森林 · 白: 冰川</span>'
+          }
+        },
+        en: {
+          code: 'en', label: 'EN', title: 'GeoToon-3D Geography Sandbox',
+          tools: {
+            'tool-orbit': ['👆', 'Orbit'], 'tool-raise': ['⛰️', 'Raise'], 'tool-lower': ['🕳️', 'Lower'],
+            'tool-smooth': ['〰️', 'Smooth'], 'tool-flatten': ['📏', 'Flatten'], 'tool-volcano': ['🌋', 'Volcano'],
+            'tool-plant': ['🌲', 'Plant'], 'tool-clear-veg': ['🪓', 'Clear'], 'tool-rain': ['💧', 'Water'],
+            'tool-lake': ['🏞️', 'Lake'], 'btn-undo': ['↩️', 'Undo'], 'btn-random': ['🎲', 'Seed'],
+            'btn-top-wind': ['🌬️', 'Wind'], 'btn-top-clouds': ['☁️', 'Clouds'], 'btn-top-rain-anim': ['☔', 'Rain'],
+            'btn-top-precip': ['🌧️', 'Precip'], 'btn-top-rivers': ['🏞️', 'Rivers'], 'btn-top-erosion': ['🌊', 'Erosion'],
+            'btn-toggle-settings': ['⚙️', 'Panel'], 'btn-toggle-2d': ['🗺️', 'Map'],
+            'tool-pin': ['📍', 'Pin'], 'tool-route': ['🚩', 'Route'], 'tool-profile': ['📐', 'Profile'],
+            'btn-toggle-director': ['🎬', 'Studio']
+          },
+          presets: {
+            archipelago: '🏝️ Archipelago', volcano: '🌋 Volcano', canyon: '🏜️ Canyon',
+            hills: '🌿 Hills', corridor: '🏔️ Hexi Corridor', rift: '⚡ Rift Valley'
+          },
+          buttons: {
+            'btn-tec-fold': '⛰️ Plate Fold', 'btn-tec-fault': '⚡ Rift Fault',
+            'btn-export-json': '💾 Save', 'btn-auto-forest': '🌳 Auto Forest', 'btn-storm-erosion': '⛈️ Storm',
+            'btn-drain-water': '🧹 Drain', 'btn-reset-cam': '🎯 Reset', 'btn-flat-terrain': '⬜ Flat',
+            'btn-toggle-2d-contours': 'Lines', 'tab-map-elev': '⛰️ Elev', 'tab-map-precip': '🌧️ Rain',
+            'tab-map-biome': '🌿 Biome', 'btn-clear-pins': 'Clear', 'btn-clear-route': 'Clear Route',
+            'btn-add-kf': '+ Keyframe', 'btn-play-kf': '▶ Play', 'btn-stop-kf': '⏹ Stop',
+            'btn-clear-kf': 'Clear', 'btn-portrait-916': '📱 9:16 Frame', 'btn-clean-mode': '👁️ Clean View',
+            'btn-exit-clean': '👁️ Exit Clean View (H)'
+          },
+          compass: ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'],
+          biomes: {
+            '海洋': 'Ocean', '冰川雪原': 'Glacier', '寒带冻原': 'Tundra', '高山裸岩': 'Alpine Rock',
+            '热带荒漠': 'Desert', '温带戈壁': 'Cold Steppe', '稀树草原': 'Savanna', '温带草原': 'Grassland',
+            '热带雨林': 'Rainforest', '寒温针叶林': 'Taiga', '温带阔叶林': 'Forest'
+          },
+          labels: {
+            presetTitle: 'Presets', heightmapBtn: '📥 DEM PNG', importBtn: '📂 Load',
+            brushRadius: 'Brush Radius', brushStrength: 'Brush Strength',
+            chk3dContours: '3D Contours', chkWater: 'Sea Level',
+            contourInt: 'Contour Step', seaLevel: 'Sea Level', globalTemp: '🌡️ Global Temp',
+            snowLine: 'Snow Line', meltRate: '❄️ Snowmelt Rate',
+            chkWind: '🌬️ Wind Arrows', chk3dPrecip: '3D Precip Map', chkClouds: '☁️ 3D Clouds', chkRain: '☔ Rainfall',
+            windDir: 'Monsoon From', windStr: 'Wind Speed', precipInt: 'Isohyet Step',
+            timeScale: '⏱️ Time Scale', chkAutoEco: '🌱 Auto Ecosystem', erosionRate: 'Erosion Rate',
+            mapTitle: '🗺️ Overview Map', profileTitle: '📐 Elevation Profile', directorTitle: '🎬 Director Studio',
+            pinLabel: '📍 New Pin Label', kfTitle: '🎥 Keyframes & Subtitles',
+            hintBar: 'Left: Sculpt · Right: Orbit · Wheel: Zoom',
+            elevPrefix: 'Elev', cursorPrefix: 'Cursor', covPrefix: 'Cover',
+            routePrefix: '🚩 Route Nodes', kfUnit: 'KF', paused: 'Paused',
+            pinPlaceholder: 'Peak Pass', subPlaceholder: 'Optional narration subtitle...',
+            installPwa: 'Install App (Offline PWA)',
+            legendElev: '<span>Thin: 1x Step</span><span class="font-bold text-slate-900">Bold: 5x Index</span>',
+            legendPrecip: '<span>Yellow: Rain Shadow</span><span class="font-bold text-sky-700">Blue: Heavy Rain</span>',
+            legendBiome: '<span>Yellow: Arid</span><span class="font-bold text-emerald-700">Green: Forest · White: Ice</span>'
+          }
+        },
+        ja: {
+          code: 'ja', label: '日本語', title: 'GeoToon-3D 地理サンドボックス',
+          tools: {
+            'tool-orbit': ['👆', '回転'], 'tool-raise': ['⛰️', '隆起'], 'tool-lower': ['🕳️', '沈降'],
+            'tool-smooth': ['〰️', '平滑'], 'tool-flatten': ['📏', '平坦'], 'tool-volcano': ['🌋', '火山'],
+            'tool-plant': ['🌲', '植林'], 'tool-clear-veg': ['🪓', '伐採'], 'tool-rain': ['💧', '水源'],
+            'tool-lake': ['🏞️', '造湖'], 'btn-undo': ['↩️', '戻す'], 'btn-random': ['🎲', '生成'],
+            'btn-top-wind': ['🌬️', '季節風'], 'btn-top-clouds': ['☁️', '雲'], 'btn-top-rain-anim': ['☔', '降水'],
+            'btn-top-precip': ['🌧️', '雨量'], 'btn-top-rivers': ['🏞️', '河川'], 'btn-top-erosion': ['🌊', '浸食'],
+            'btn-toggle-settings': ['⚙️', '設定'], 'btn-toggle-2d': ['🗺️', '全体図'],
+            'tool-pin': ['📍', 'ピン'], 'tool-route': ['🚩', '経路'], 'tool-profile': ['📐', '断面'],
+            'btn-toggle-director': ['🎬', '撮影']
+          },
+          presets: {
+            archipelago: '🏝️ 群島山脈', volcano: '🌋 火山島', canyon: '🏜️ 渓谷盆地',
+            hills: '🌿 丘陵平原', corridor: '🏔️ 河西回廊', rift: '⚡ 大地溝帯'
+          },
+          buttons: {
+            'btn-tec-fold': '⛰️ 造山運動', 'btn-tec-fault': '⚡ 断層裂谷',
+            'btn-export-json': '💾 保存', 'btn-auto-forest': '🌳 自然林', 'btn-storm-erosion': '⛈️ 豪雨浸食',
+            'btn-drain-water': '🧹 排水', 'btn-reset-cam': '🎯 視点', 'btn-flat-terrain': '⬜ 平地',
+            'btn-toggle-2d-contours': '等値線', 'tab-map-elev': '⛰️ 等高線', 'tab-map-precip': '🌧️ 雨量',
+            'tab-map-biome': '🌿 植生', 'btn-clear-pins': '消去', 'btn-clear-route': '経路消去',
+            'btn-add-kf': '+ 視点登録', 'btn-play-kf': '▶ 再生', 'btn-stop-kf': '⏹ 停止',
+            'btn-clear-kf': '消去', 'btn-portrait-916': '📱 9:16 縦枠', 'btn-clean-mode': '👁️ 録画モード',
+            'btn-exit-clean': '👁️ UI を戻す (H)'
+          },
+          compass: ['北風', '北東風', '東風', '南東風', '南風', '南西風', '西風', '北西風'],
+          biomes: {
+            '海洋': '海洋', '冰川雪原': '氷河雪原', '寒带冻原': 'ツンドラ', '高山裸岩': '高山岩場',
+            '热带荒漠': '砂漠', '温带戈壁': 'ステップ', '稀树草原': 'サバナ', '温带草原': '草原',
+            '热带雨林': '熱帯雨林', '寒温针叶林': '針葉樹林', '温带阔叶林': '広葉樹林'
+          },
+          labels: {
+            presetTitle: '地形プリセット', heightmapBtn: '📥 高度図', importBtn: '📂 読込',
+            brushRadius: 'ブラシ半径', brushStrength: 'ブラシ強度',
+            chk3dContours: '3D 等高線', chkWater: '海面',
+            contourInt: '等高線間隔', seaLevel: '海面高度', globalTemp: '🌡️ 地球気温',
+            snowLine: '雪線高度', meltRate: '❄️ 融雪速度',
+            chkWind: '🌬️ 季節風矢印', chk3dPrecip: '3D 降水量', chkClouds: '☁️ 3D 雲', chkRain: '☔ 降水演出',
+            windDir: '風向き', windStr: '風力', precipInt: '等雨量間隔',
+            timeScale: '⏱️ 時間倍率', chkAutoEco: '🌱 植生自動遷移', erosionRate: '浸食速度',
+            mapTitle: '🗺️ 全体地図', profileTitle: '📐 地形断面図', directorTitle: '🎬 撮影スタジオ',
+            pinLabel: '📍 ピン地名', kfTitle: '🎥 カメラ軌道と字幕',
+            hintBar: '左: 編集 · 右: 回転 · ホイール: 拡大縮小',
+            elevPrefix: '標高', cursorPrefix: 'カーソル', covPrefix: '森林率',
+            routePrefix: '🚩 経路点', kfUnit: '枠', paused: '一時停止',
+            pinPlaceholder: '主峰・関所', subPlaceholder: '字幕テキスト (任意)...',
+            installPwa: 'ホーム画面に追加 (PWA)',
+            legendElev: '<span>細線: 1x 間隔</span><span class="font-bold text-slate-900">太線: 5x 計曲線</span>',
+            legendPrecip: '<span>黄: 雨陰乾燥</span><span class="font-bold text-sky-700">青: 多雨帯</span>',
+            legendBiome: '<span>黄: 乾燥帯</span><span class="font-bold text-emerald-700">緑: 森林 · 白: 氷河</span>'
+          }
+        }
+      };
+
+      let currentLang = 'zh';
+      try {
+        const saved = localStorage.getItem('geotoon_lang');
+        if (saved && I18N[saved]) {
+          currentLang = saved;
+        } else {
+          const navL = (navigator.language || '').toLowerCase();
+          if (navL.startsWith('ja')) currentLang = 'ja';
+          else if (!navL.startsWith('zh')) currentLang = 'en';
+        }
+      } catch (e) {}
+
+      function applyLanguage(lang) {
+        if (!I18N[lang]) return;
+        currentLang = lang;
+        try { localStorage.setItem('geotoon_lang', lang); } catch (e) {}
+        const t = I18N[lang];
+        document.documentElement.lang = t.code;
+        document.title = t.title;
+        const langLbl = document.getElementById('lang-label');
+        if (langLbl) langLbl.textContent = t.label;
+
+        // Top toolbar & studio dock icon+text buttons
+        Object.entries(t.tools).forEach(([id, [ico, txt]]) => {
+          const el = document.getElementById(id);
+          if (!el) return;
+          const spans = el.querySelectorAll('span');
+          if (spans.length >= 2) {
+            spans[0].textContent = ico;
+            spans[1].textContent = txt;
+          } else {
+            el.textContent = `${ico} ${txt}`;
+          }
+        });
+
+        // Preset buttons
+        document.querySelectorAll('.preset-btn').forEach((btn) => {
+          const key = btn.dataset.preset;
+          if (t.presets[key]) btn.textContent = t.presets[key];
+        });
+
+        // Simple text buttons
+        Object.entries(t.buttons).forEach(([id, txt]) => {
+          const el = document.getElementById(id);
+          if (!el) return;
+          if (id === 'btn-play-kf') {
+            el.textContent = playingKf ? t.buttons['btn-stop-kf'] : txt;
+          } else {
+            el.textContent = txt;
+          }
+        });
+
+        // Helper for setting label text nodes cleanly while preserving <input>
+        const setLabelFor = (inputId, text) => {
+          const lbl = document.querySelector(`label[for="${inputId}"]`);
+          if (!lbl) return;
+          const inp = lbl.querySelector('input');
+          if (inp) {
+            lbl.textContent = '';
+            lbl.appendChild(inp);
+            lbl.appendChild(document.createTextNode(' ' + text));
+          } else {
+            lbl.textContent = text;
+          }
+        };
+        setLabelFor('chk-3d-contours', t.labels.chk3dContours);
+        setLabelFor('chk-water', t.labels.chkWater);
+        setLabelFor('chk-wind-anim', t.labels.chkWind);
+        setLabelFor('chk-3d-precip', t.labels.chk3dPrecip);
+        setLabelFor('chk-clouds', t.labels.chkClouds);
+        setLabelFor('chk-rain-anim', t.labels.chkRain);
+        setLabelFor('chk-auto-eco', t.labels.chkAutoEco);
+        setLabelFor('input-pin-name', t.labels.pinLabel);
+
+        // Slider row titles (sibling before value span)
+        const setBeforeVal = (valId, text) => {
+          const v = document.getElementById(valId);
+          if (v && v.previousElementSibling) v.previousElementSibling.textContent = text;
+        };
+        setBeforeVal('seed-label', t.labels.presetTitle);
+        setBeforeVal('val-radius', t.labels.brushRadius);
+        setBeforeVal('val-strength', t.labels.brushStrength);
+        setBeforeVal('val-interval', t.labels.contourInt);
+        setBeforeVal('val-sea', t.labels.seaLevel);
+        setBeforeVal('val-temp', t.labels.globalTemp);
+        setBeforeVal('val-snow', t.labels.snowLine);
+        setBeforeVal('val-melt', t.labels.meltRate);
+        setBeforeVal('val-wind-dir', t.labels.windDir);
+        setBeforeVal('val-wind-str', t.labels.windStr);
+        setBeforeVal('val-precip-int', t.labels.precipInt);
+        setBeforeVal('val-timescale', t.labels.timeScale);
+        setBeforeVal('val-erosion-rate', t.labels.erosionRate);
+        setBeforeVal('keyframe-count', t.labels.kfTitle);
+
+        // File input labels
+        const hmInput = document.getElementById('input-heightmap');
+        if (hmInput && hmInput.parentElement) {
+          hmInput.parentElement.childNodes[0].nodeValue = t.labels.heightmapBtn + ' ';
+        }
+        const impInput = document.getElementById('input-import-json');
+        if (impInput && impInput.parentElement) {
+          impInput.parentElement.childNodes[0].nodeValue = t.labels.importBtn + ' ';
+        }
+
+        // Panel headers & placeholders
+        const mapTitleEl = document.querySelector('#contour-panel span.truncate');
+        if (mapTitleEl) mapTitleEl.textContent = t.labels.mapTitle;
+        const profTitleEl = document.querySelector('#profile-popup span.text-xs.font-bold');
+        if (profTitleEl) profTitleEl.textContent = t.labels.profileTitle;
+        const dirTitleEl = document.querySelector('#director-panel span.text-xs.font-bold');
+        if (dirTitleEl) dirTitleEl.textContent = t.labels.directorTitle;
+        const pinInp = document.getElementById('input-pin-name');
+        if (pinInp && (pinInp.value === '主峰关隘' || pinInp.value === 'Peak Pass' || pinInp.value === '主峰・関所')) {
+          pinInp.value = t.labels.pinPlaceholder;
+        }
+        const subInp = document.getElementById('input-kf-sub');
+        if (subInp) subInp.placeholder = t.labels.subPlaceholder;
+
+        const hintSpan = document.querySelector('#status-bar span.text-slate-500');
+        if (hintSpan) hintSpan.textContent = t.labels.hintBar;
+
+        const pwaBtn = document.querySelector('[data-pwa-install]');
+        if (pwaBtn) {
+          const sp = pwaBtn.querySelectorAll('span');
+          if (sp.length >= 2) sp[1].textContent = t.labels.installPwa;
+        }
+
+        // Refresh dynamic values in current language
+        const compName = t.compass[Math.round(state.windFromDeg / 45) % 8];
+        document.getElementById('val-wind-dir').textContent = `${state.windFromDeg}° ${compName}`;
+        document.getElementById('top-wind-dir-label').textContent = compName;
+        document.getElementById('stat-range').textContent = `${t.labels.elevPrefix}: ${Math.round(state.minElev)}m ~ ${Math.round(state.maxElev)}m`;
+        document.getElementById('stat-cursor').textContent = `${t.labels.cursorPrefix}: --`;
+        document.getElementById('route-count-label').textContent = `${t.labels.routePrefix}: ${routeNodes.length}`;
+        document.getElementById('keyframe-count').textContent = `${keyframes.length} ${t.labels.kfUnit}`;
+        document.getElementById('top-timescale-label').textContent = state.timeScale === 0 ? t.labels.paused : `${state.timeScale}x`;
+
+        const legEl = document.getElementById('contour-legend');
+        if (legEl) {
+          legEl.innerHTML = state.mapMode === 'elev' ? t.labels.legendElev : (state.mapMode === 'precip' ? t.labels.legendPrecip : t.labels.legendBiome);
+        }
+        updateTreeInstances();
+      }
+
+      document.getElementById('btn-lang').addEventListener('click', () => {
+        const order = ['zh', 'en', 'ja'];
+        const next = order[(order.indexOf(currentLang) + 1) % order.length];
+        applyLanguage(next);
+      });
+
+      // Hook dynamic strings (compass, biomes, status range, veg coverage) to respect currentLang
+      applyLanguage(currentLang);
+
+      requestAnimationFrame(animate);
         const rawDt = Math.min(0.05, (now - lastTime) / 1000 || 0.016);
         lastTime = now;
         const simDt = rawDt * state.timeScale;
