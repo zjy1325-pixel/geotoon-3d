@@ -1,8 +1,8 @@
 {
   "name": "geotoon-3d",
-  "version": "1.0.1",
+  "version": "1.3.0",
   "private": false,
-  "description": "Zero-asset procedural 3D cel-shaded geography sandbox with Web Worker 112x112 hydrology, volcanoes, glaciers, monsoon/isohyets, autonomous biomes, heightmap PNG/JSON I/O, and 9:16 subtitle studio.",
+  "description": "Zero-asset procedural 3D cel-shaded geography sandbox with Web Worker hydrology, volcanoes, glaciers, monsoon/isohyets, autonomous biomes, main menu, performance modes, trilingual UI, and PWA support.",
   "type": "module",
   "scripts": {
     "dev": "vite",

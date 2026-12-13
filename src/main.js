@@ -61,7 +61,9 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
         minElev: 0,
         maxElev: 0,
         minPrecip: 0,
-        maxPrecip: 0
+        maxPrecip: 0,
+        timeOfDay: 10.5,
+        dayNightAuto: false
       };
 
       // ==========================================
@@ -81,7 +83,35 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
       const dirLight = new THREE.DirectionalLight(0xffffff, 0.9);
       dirLight.position.set(24, 34, 20);
       scene.add(dirLight);
-      scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+      const ambientLight = new THREE.AmbientLight(0xffffff, 0.55);
+      scene.add(ambientLight);
+
+      // Cel-shaded Sun, Moon & Starfield for Day-Night Cycle
+      const sunOrbMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(3.4, 14, 14),
+        new THREE.MeshBasicMaterial({ color: 0xfde047 })
+      );
+      const moonOrbMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(2.6, 12, 12),
+        new THREE.MeshBasicMaterial({ color: 0xe2e8f0 })
+      );
+      scene.add(sunOrbMesh, moonOrbMesh);
+
+      const STAR_COUNT = 180;
+      const starPos = new Float32Array(STAR_COUNT * 3);
+      for (let i = 0; i < STAR_COUNT; i++) {
+        const theta = ((i * 137.508) % 360) * (Math.PI / 180);
+        const phi = Math.acos(0.18 + 0.80 * (((i * 73) % 100) / 100));
+        const r = 135;
+        starPos[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+        starPos[i * 3 + 1] = r * Math.cos(phi);
+        starPos[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+      }
+      const starsGeo = new THREE.BufferGeometry();
+      starsGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+      const starsMat = new THREE.PointsMaterial({ color: 0xf8fafc, size: 1.35, transparent: true, opacity: 0.0, sizeAttenuation: true });
+      const starsPoints = new THREE.Points(starsGeo, starsMat);
+      scene.add(starsPoints);
 
       const camCtrl = {
         theta: Math.PI * 0.25,
@@ -122,6 +152,9 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
 
       const terrainUniforms = {
         uLightDir: { value: new THREE.Vector3(0.6, 0.85, 0.5).normalize() },
+        uSunTint: { value: new THREE.Color(1.08, 1.05, 0.98) },
+        uShadowTint: { value: new THREE.Color(0.75, 0.79, 0.90) },
+        uArtStyle: { value: 0.0 },
         uSeaLevel: { value: state.seaLevel },
         uSnowLine: { value: state.snowLine },
         uGlobalTemp: { value: state.globalTemp },
@@ -163,6 +196,9 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
         `,
         fragmentShader: `
           uniform vec3 uLightDir;
+          uniform vec3 uSunTint;
+          uniform vec3 uShadowTint;
+          uniform float uArtStyle;
           uniform float uSeaLevel;
           uniform float uSnowLine;
           uniform float uGlobalTemp;
@@ -261,13 +297,50 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
               }
             }
 
-            // 暖阳高光 + 冷蓝阴影 4阶卡通着色 (色彩通透不发灰)
-            float ndl = dot(normalize(vNormal), normalize(uLightDir));
-            vec3 lightTint = vec3(0.75, 0.79, 0.90);
-            if (ndl > 0.62) lightTint = vec3(1.08, 1.05, 0.98);
-            else if (ndl > 0.22) lightTint = vec3(0.96, 0.96, 0.95);
-            else if (ndl > -0.15) lightTint = vec3(0.84, 0.86, 0.92);
+            // 画风着色适配: 0=经典卡通, 1=低多边形微缩模型 (参考图), 2=绘本水彩
+            vec3 shadeN = normalize(vNormal);
+            float creaseEdge = 0.0;
+            if (uArtStyle > 0.5 && uArtStyle < 1.5) {
+              #ifdef GL_OES_standard_derivatives
+                vec3 dpdx = dFdx(vWorldPos);
+                vec3 dpdy = dFdy(vWorldPos);
+                vec3 faceN = normalize(cross(dpdy, dpdx));
+                if (dot(faceN, shadeN) < 0.0) faceN = -faceN;
+                float nDiff = 1.0 - clamp(dot(faceN, shadeN), 0.0, 1.0);
+                creaseEdge = smoothstep(0.06, 0.24, nDiff);
+                shadeN = faceN;
+              #endif
+              // 参考图微缩低模调色：清新草绿、暖灰岩峰与柔亮高光
+              float lum = dot(base, vec3(0.299, 0.587, 0.114));
+              vec3 lpBase = base;
+              if (base.g > base.r * 1.08 && base.g > base.b * 1.1) {
+                lpBase = mix(base, vec3(0.50, 0.77, 0.28), 0.42);
+              } else if (lum > 0.85) {
+                lpBase = vec3(0.96, 0.98, 1.0);
+              } else if (base.r > base.b * 1.15 && lum < 0.7) {
+                lpBase = mix(base, vec3(0.56, 0.52, 0.49), 0.35);
+              }
+              base = lpBase;
+            } else if (uArtStyle >= 1.5) {
+              // 绘本水彩柔和粉彩调色
+              base = mix(base, vec3(0.94, 0.91, 0.85), 0.18);
+            }
+
+            float ndl = dot(shadeN, normalize(uLightDir));
+            vec3 lightTint = uShadowTint;
+            if (uArtStyle >= 1.5) {
+              lightTint = mix(uShadowTint * 1.06, uSunTint * 0.98, smoothstep(-0.25, 0.72, ndl));
+            } else {
+              vec3 midTint = mix(uShadowTint, uSunTint, 0.66);
+              vec3 midLowTint = mix(uShadowTint, uSunTint, 0.30);
+              if (ndl > 0.62) lightTint = uSunTint;
+              else if (ndl > 0.22) lightTint = midTint;
+              else if (ndl > -0.15) lightTint = midLowTint;
+            }
             vec3 color = base * lightTint;
+            if (creaseEdge > 0.01) {
+              color = mix(color, vec3(0.14, 0.17, 0.22), creaseEdge * 0.24);
+            }
 
             if (uShowContours > 0.5) {
               float fieldVal = uShowPrecip > 0.5 ? vPrecip : vElev;
@@ -329,7 +402,49 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
       scene.add(terrainMesh);
 
       const skirtGeo = new THREE.BufferGeometry();
-      const skirtMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
+      const skirtUniforms = {
+        uArtStyle: { value: 0.0 },
+        uBaseBottom: { value: BASE_BOTTOM }
+      };
+      const skirtMat = new THREE.ShaderMaterial({
+        uniforms: skirtUniforms,
+        side: THREE.DoubleSide,
+        vertexShader: `
+          attribute vec3 color;
+          varying vec3 vColor;
+          varying vec3 vWorldPos;
+          void main() {
+            vColor = color;
+            vec4 wp = modelMatrix * vec4(position, 1.0);
+            vWorldPos = wp.xyz;
+            gl_Position = projectionMatrix * viewMatrix * wp;
+          }
+        `,
+        fragmentShader: `
+          uniform float uArtStyle;
+          uniform float uBaseBottom;
+          varying vec3 vColor;
+          varying vec3 vWorldPos;
+          void main() {
+            vec3 col = vColor;
+            if (uArtStyle > 0.5 && uArtStyle < 1.5) {
+              // 参考图微缩地质剖面层理：草坡边 -> 浅黄土 -> 暖赭粘土 -> 深褐岩层 -> 暗灰基岩
+              float wave = sin(vWorldPos.x * 0.22) * 0.25 + cos(vWorldPos.z * 0.22) * 0.25;
+              float h = vWorldPos.y - uBaseBottom + wave;
+              vec3 strata = vec3(0.27, 0.29, 0.35);
+              if (h > 4.2) strata = vec3(0.68, 0.52, 0.34);
+              else if (h > 2.8) strata = vec3(0.56, 0.39, 0.25);
+              else if (h > 1.4) strata = vec3(0.42, 0.30, 0.22);
+              float seam = abs(fract((h + 0.05) / 1.4) - 0.5);
+              float ink = 1.0 - smoothstep(0.0, 0.045, seam);
+              col = mix(strata, vec3(0.12, 0.14, 0.19), ink * 0.65);
+            } else if (uArtStyle >= 1.5) {
+              col = mix(vColor, vec3(0.72, 0.64, 0.56), 0.35);
+            }
+            gl_FragColor = vec4(col, 1.0);
+          }
+        `
+      });
       const skirtMesh = new THREE.Mesh(skirtGeo, skirtMat);
       scene.add(skirtMesh);
 
@@ -352,7 +467,8 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
       const waterUniforms = {
         uTime: { value: 0.0 },
         uSeaLevel: { value: state.seaLevel },
-        uHeightTex: { value: oceanHeightTex }
+        uHeightTex: { value: oceanHeightTex },
+        uSkyTint: { value: new THREE.Color(1.0, 1.0, 1.0) }
       };
       const waterGeo = new THREE.BoxGeometry(WORLD_SIZE - 0.05, 1.0, WORLD_SIZE - 0.05);
       const waterMat = new THREE.ShaderMaterial({
@@ -373,6 +489,7 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
           uniform float uTime;
           uniform float uSeaLevel;
           uniform sampler2D uHeightTex;
+          uniform vec3 uSkyTint;
           varying vec3 vWorldPos;
           varying vec3 vLocalNorm;
 
@@ -430,9 +547,9 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
               col = mix(col, vec3(0.97, 0.99, 1.0), clamp(foamBand * 0.78 + rippleRing * 0.42, 0.0, 0.9));
 
               float alpha = mix(0.52, 0.78, smoothstep(0.0, 12.0, depth));
-              gl_FragColor = vec4(col, alpha);
+              gl_FragColor = vec4(col * uSkyTint, alpha);
             } else {
-              gl_FragColor = vec4(0.03, 0.42, 0.74, 0.58);
+              gl_FragColor = vec4(vec3(0.03, 0.42, 0.74) * uSkyTint, 0.58);
             }
           }
         `
@@ -708,18 +825,12 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
               amtAttr.array[i] = _rawWaterAmt[i];
               meltAttr.array[i] = state.meltShare[i];
             } else {
-              // 若周围有水，保持水面高度平滑延伸入岸坡，避免陡峭穿模
+              // 若周围有水，保持水面高度平滑延伸入岸坡，避免陡峭穿模（零数组分配）
               let maxNbSurf = -999;
-              const dirs4 = [[-1,0],[1,0],[0,-1],[0,1]];
-              for (const [dr, dc] of dirs4) {
-                const nr = r + dr, nc = c + dc;
-                if (nr >= 0 && nr < GRID_SIZE && nc >= 0 && nc < GRID_SIZE) {
-                  const ni = nr * GRID_SIZE + nc;
-                  if (_rawWaterAmt[ni] > 0 && _rawWaterSurf[ni] > maxNbSurf) {
-                    maxNbSurf = _rawWaterSurf[ni];
-                  }
-                }
-              }
+              if (r > 0) { const ni = i - GRID_SIZE; if (_rawWaterAmt[ni] > 0 && _rawWaterSurf[ni] > maxNbSurf) maxNbSurf = _rawWaterSurf[ni]; }
+              if (r < GRID_SIZE - 1) { const ni = i + GRID_SIZE; if (_rawWaterAmt[ni] > 0 && _rawWaterSurf[ni] > maxNbSurf) maxNbSurf = _rawWaterSurf[ni]; }
+              if (c > 0) { const ni = i - 1; if (_rawWaterAmt[ni] > 0 && _rawWaterSurf[ni] > maxNbSurf) maxNbSurf = _rawWaterSurf[ni]; }
+              if (c < GRID_SIZE - 1) { const ni = i + 1; if (_rawWaterAmt[ni] > 0 && _rawWaterSurf[ni] > maxNbSurf) maxNbSurf = _rawWaterSurf[ni]; }
               const yVal = maxNbSurf > -900 ? Math.min(state.heights[i] - 0.05, maxNbSurf) : (state.heights[i] - 0.35);
               pos.setY(i, yVal * HEIGHT_SCALE);
               amtAttr.array[i] = 0;
@@ -1108,14 +1219,15 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
       const _windDummy = new THREE.Object3D();
       const _windColor = new THREE.Color();
 
+      let activeWindCount = WIND_COUNT;
       function updateWindParticles(dt) {
         windInstanced.visible = state.showWindAnim;
-        if (!state.showWindAnim) return;
+        if (!state.showWindAnim || dt <= 0) return;
         const { dx, dz } = getWindDirVector();
         const half = WORLD_SIZE * 0.5;
         const yaw = Math.atan2(-dz, dx);
 
-        for (let i = 0; i < WIND_COUNT; i++) {
+        for (let i = 0; i < activeWindCount; i++) {
           const w = windSeeds[i];
           const step = dt * 8.5 * state.windStrength * w.speed;
           w.x += dx * step;
@@ -1378,17 +1490,18 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
       }
       const _cloudDummy = new THREE.Object3D();
 
+      let activeCloudCount = CLOUD_COUNT;
       function updateClouds(dt) {
         const vis = state.showClouds;
         cloudInstanced.visible = vis;
         cloudOutlines.visible = vis;
-        if (!vis) return;
+        if (!vis || dt <= 0) return;
 
         const { dx, dz } = getWindDirVector();
         const half = WORLD_SIZE * 0.5;
         const speedMul = state.showWindAnim ? Math.max(0.25, state.windStrength) : 0.25;
 
-        for (let i = 0; i < CLOUD_COUNT; i++) {
+        for (let i = 0; i < activeCloudCount; i++) {
           const cl = cloudSeeds[i];
           cl.x += dx * dt * 2.6 * speedMul * cl.speed;
           cl.z += dz * dt * 2.6 * speedMul * cl.speed;
@@ -1443,17 +1556,18 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
       const rainLines = new THREE.LineSegments(rainGeo, rainMat);
       scene.add(rainLines);
 
+      let activeRainCount = RAIN_COUNT;
       function updateRainAnimation(dt) {
         const active = state.showRainAnim && state.showWindAnim;
         rainLines.visible = active;
-        if (!active) return;
+        if (!active || dt <= 0) return;
 
         const { dx, dz } = getWindDirVector();
         const half = WORLD_SIZE * 0.5;
         const pos = rainGeo.attributes.position.array;
         const col = rainGeo.attributes.color.array;
 
-        for (let i = 0; i < RAIN_COUNT; i++) {
+        for (let i = 0; i < activeRainCount; i++) {
           const d = rainDrops[i];
           const u = (d.x + half) / WORLD_SIZE;
           const v = (d.z + half) / WORLD_SIZE;
@@ -1788,23 +1902,20 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
             if (lv < 0.01) continue;
             lavaActive = true;
             const hu = state.heights[u] + lv;
-            let sumDiff = 0;
-            const diffs = [0, 0, 0, 0];
-            for (let d = 0; d < 4; d++) {
-              const v = u + dirs4[d];
-              const hv = state.heights[v] + state.lavaDepth[v];
-              if (hu > hv + 0.15) {
-                const df = hu - hv;
-                diffs[d] = df;
-                sumDiff += df;
-              }
-            }
+            const d0 = hu - (state.heights[u - 1] + state.lavaDepth[u - 1]);
+            const d1 = hu - (state.heights[u + 1] + state.lavaDepth[u + 1]);
+            const d2 = hu - (state.heights[u - GRID_SIZE] + state.lavaDepth[u - GRID_SIZE]);
+            const d3 = hu - (state.heights[u + GRID_SIZE] + state.lavaDepth[u + GRID_SIZE]);
+            const p0 = d0 > 0.15 ? d0 : 0, p1 = d1 > 0.15 ? d1 : 0, p2 = d2 > 0.15 ? d2 : 0, p3 = d3 > 0.15 ? d3 : 0;
+            const sumDiff = p0 + p1 + p2 + p3;
             if (sumDiff > 0) {
               const out = Math.min(lv * 0.75, sumDiff * Math.min(0.14, dt * 0.22));
+              const inv = out / sumDiff;
               _nextLava[u] -= out;
-              for (let d = 0; d < 4; d++) {
-                if (diffs[d] > 0) _nextLava[u + dirs4[d]] += out * (diffs[d] / sumDiff);
-              }
+              if (p0 > 0) _nextLava[u - 1] += p0 * inv;
+              if (p1 > 0) _nextLava[u + 1] += p1 * inv;
+              if (p2 > 0) _nextLava[u - GRID_SIZE] += p2 * inv;
+              if (p3 > 0) _nextLava[u + GRID_SIZE] += p3 * inv;
             }
             // 岩浆遇海水急速冷凝，陆上缓慢冷却成玄武/花岗硬岩
             const inSea = state.heights[u] <= state.seaLevel;
@@ -1918,55 +2029,50 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
       // 5B-3. 实时浅水流动模拟 (生成水向低处流动与蓄积)
       // ==========================================
       const _nextWater = new Float32Array(GRID_SIZE * GRID_SIZE);
-      function stepDynamicWater(dt) {
+      function stepDynamicWater(dt, deferMeshUpdate = false) {
         if (dt <= 0) return false;
         const N = GRID_SIZE * GRID_SIZE;
-        _nextWater.set(state.waterDepth);
+        const hArr = state.heights;
+        const wArr = state.waterDepth;
+        _nextWater.set(wArr);
         let hasWater = false;
         const rate = Math.min(0.22, dt * 0.42);
-        const dirs4 = [-1, 1, -GRID_SIZE, GRID_SIZE];
 
         for (let r = 1; r < GRID_SIZE - 1; r++) {
+          const rowOff = r * GRID_SIZE;
           for (let c = 1; c < GRID_SIZE - 1; c++) {
-            const u = r * GRID_SIZE + c;
-            const w = state.waterDepth[u];
+            const u = rowOff + c;
+            const w = wArr[u];
             if (w < 0.002) continue;
             hasWater = true;
 
-            if (state.heights[u] <= state.seaLevel) {
+            const h = hArr[u];
+            if (h <= state.seaLevel) {
               _nextWater[u] *= 0.78;
               continue;
             }
 
-            const hu = state.heights[u] + w;
-            let sumDiff = 0;
-            const diffs = [0, 0, 0, 0];
-            for (let d = 0; d < 4; d++) {
-              const v = u + dirs4[d];
-              const hv = state.heights[v] + state.waterDepth[v];
-              if (hu > hv) {
-                const df = hu - hv;
-                diffs[d] = df;
-                sumDiff += df;
-              }
-            }
+            const hu = h + w;
+            const d0 = hu - (hArr[u - 1] + wArr[u - 1]);
+            const d1 = hu - (hArr[u + 1] + wArr[u + 1]);
+            const d2 = hu - (hArr[u - GRID_SIZE] + wArr[u - GRID_SIZE]);
+            const d3 = hu - (hArr[u + GRID_SIZE] + wArr[u + GRID_SIZE]);
+            const p0 = d0 > 0 ? d0 : 0, p1 = d1 > 0 ? d1 : 0, p2 = d2 > 0 ? d2 : 0, p3 = d3 > 0 ? d3 : 0;
+            const sumDiff = p0 + p1 + p2 + p3;
 
             if (sumDiff > 0) {
               let totalOut = sumDiff * rate;
-              if (totalOut > w * 0.98) {
-                totalOut = w * 0.98;
-              }
+              if (totalOut > w * 0.98) totalOut = w * 0.98;
               const scale = totalOut / sumDiff;
               _nextWater[u] -= totalOut;
-              for (let d = 0; d < 4; d++) {
-                if (diffs[d] > 0) {
-                  _nextWater[u + dirs4[d]] += diffs[d] * scale;
-                }
-              }
+              if (p0 > 0) _nextWater[u - 1] += p0 * scale;
+              if (p1 > 0) _nextWater[u + 1] += p1 * scale;
+              if (p2 > 0) _nextWater[u - GRID_SIZE] += p2 * scale;
+              if (p3 > 0) _nextWater[u + GRID_SIZE] += p3 * scale;
             }
             // 高山斜坡快速排水恢复土层，低洼深湖泊极慢蒸发得以长期保留
             const isDeepPool = _nextWater[u] > 0.55;
-            const evapRate = isDeepPool ? 0.0012 : (state.heights[u] > 25 ? 0.032 : 0.012);
+            const evapRate = isDeepPool ? 0.0012 : (h > 25 ? 0.032 : 0.012);
             _nextWater[u] = _nextWater[u] * (1 - evapRate * dt);
             if (_nextWater[u] < 0.015) _nextWater[u] = 0;
           }
@@ -1980,15 +2086,17 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
           _nextWater[i * GRID_SIZE + (GRID_SIZE - 1)] = 0;
         }
 
-        state.waterDepth.set(_nextWater);
-        const dynAttr = terrainGeo.attributes.aDynWater;
-        dynAttr.array.set(state.waterDepth);
-        dynAttr.needsUpdate = true;
+        wArr.set(_nextWater);
         let stillHasWater = false;
         for (let i = 0; i < N; i++) {
-          if (state.waterDepth[i] >= 0.015) { stillHasWater = true; break; }
+          if (wArr[i] >= 0.015) { stillHasWater = true; break; }
         }
-        if (hasWater || stillHasWater) updateDynWaterMesh();
+        if (!deferMeshUpdate && (hasWater || stillHasWater)) {
+          const dynAttr = terrainGeo.attributes.aDynWater;
+          dynAttr.array.set(wArr);
+          dynAttr.needsUpdate = true;
+          updateDynWaterMesh();
+        }
         return hasWater || stillHasWater;
       }
 
@@ -2519,7 +2627,7 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
             changed = true;
           }
         }
-        if (changed) syncTerrainToMesh();
+        if (changed) { syncTerrainToMesh(); playSfx(state.tool); }
       }
 
       function raycastTerrain(clientX, clientY) {
@@ -2744,6 +2852,7 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
       document.getElementById('btn-reset-cam').addEventListener('click', () => camCtrl.reset());
 
       document.getElementById('btn-drain-water').addEventListener('click', () => {
+        playSfx('water');
         state.waterDepth.fill(0);
         state.waterSource.fill(0);
         terrainGeo.attributes.aDynWater.array.fill(0);
@@ -2766,10 +2875,12 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
         btnTopErosion.classList.toggle('active', state.erosionActive);
       });
       document.getElementById('btn-auto-forest').addEventListener('click', () => {
+        playSfx('plant');
         pushUndoSnapshot();
         populateNaturalForest();
       });
       document.getElementById('btn-storm-erosion').addEventListener('click', () => {
+        playSfx('storm');
         pushUndoSnapshot();
         for (let k = 0; k < 5; k++) runSoilErosionStep(1.8);
       });
@@ -3039,11 +3150,16 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
           v.set(p.wx, p.obj.position.y + 2.9, p.wz);
           v.project(camera);
           if (v.z > 1) {
-            p.tagEl.style.display = 'none';
+            if (p._vis !== false) { p.tagEl.style.display = 'none'; p._vis = false; }
           } else {
-            p.tagEl.style.display = 'block';
-            p.tagEl.style.left = `${(v.x * 0.5 + 0.5) * w}px`;
-            p.tagEl.style.top = `${(-v.y * 0.5 + 0.5) * h}px`;
+            const sx = Math.round((v.x * 0.5 + 0.5) * w);
+            const sy = Math.round((-v.y * 0.5 + 0.5) * h);
+            if (p._vis !== true) { p.tagEl.style.display = 'block'; p._vis = true; }
+            if (p._sx !== sx || p._sy !== sy) {
+              p.tagEl.style.left = `${sx}px`;
+              p.tagEl.style.top = `${sy}px`;
+              p._sx = sx; p._sy = sy;
+            }
           }
         }
       }
@@ -3101,6 +3217,7 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
       }
 
       function addRouteNode(wx, wz) {
+        playSfx('pin');
         routeNodes.push({ x: wx, z: wz });
         rebuildRouteVisual();
       }
@@ -3325,6 +3442,7 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
 
       // --- 地质构造运动 (板块挤压褶皱 & 断层裂谷) ---
       document.getElementById('btn-tec-fold').addEventListener('click', () => {
+        playSfx('tectonic');
         pushUndoSnapshot();
         const angle = Math.random() * Math.PI;
         const ca = Math.cos(angle), sa = Math.sin(angle);
@@ -3345,6 +3463,7 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
       });
 
       document.getElementById('btn-tec-fault').addEventListener('click', () => {
+        playSfx('tectonic');
         pushUndoSnapshot();
         const angle = Math.random() * Math.PI;
         const ca = Math.cos(angle), sa = Math.sin(angle);
@@ -3517,15 +3636,10 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
         }
       });
 
-      let lastTime = performance.now();
-      let erosionAccum = 0;
-      let ecoAccum = 0;
-      let map2dAccum = 0;
-      function animate(now) {
-        // ==========================================
+      // ==========================================
       // 11B. 多语言国际化支持 (简体中文 / English / 日本語)
       // ==========================================
-      const I18N = {
+      var I18N = {
         zh: {
           code: 'zh-CN', label: '中文', title: 'GeoToon-3D 地理沙盘',
           tools: {
@@ -3577,7 +3691,24 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
             installPwa: '安装到主屏幕 (PWA 离线版)',
             legendElev: '<span>细线: 1x 等高距</span><span class="font-bold text-slate-900">粗线: 5x 主等高线</span>',
             legendPrecip: '<span>黄: 干燥雨影</span><span class="font-bold text-sky-700">蓝: 迎风多雨</span>',
-            legendBiome: '<span>黄: 荒漠/草原</span><span class="font-bold text-emerald-700">深绿: 森林 · 白: 冰川</span>'
+            legendBiome: '<span>黄: 荒漠/草原</span><span class="font-bold text-emerald-700">深绿: 森林 · 白: 冰川</span>',
+            menuBtn: '菜单',
+            menuSubtitle: '3D 卡通地理与地球系统演化沙盘',
+            menuPlay: '进入沙盘',
+            menuResume: '继续沙盘',
+            menuPresets: '选择起始地貌',
+            menuQuality: '画质与性能模式',
+            qualLow: '⚡ 流畅', qualMed: '⚖️ 均衡', qualHigh: '✨ 极致',
+            menuRandom: '🎲 随机地形', menuImportJson: '📂 导入存档', menuImportDem: '📥 高度图',
+            chkDayNight: '☀️ 昼夜交替',
+            todDawn: '🌅 黎明', todNoon: '☀️ 正午', todDusk: '🌇 黄昏', todNight: '🌙 夜晚',
+            soundOn: '音效', soundOff: '静音',
+            menuSurprise: '灵感', menuStories: '创意开局剧本（一键切换地貌+气候+天色）',
+            storyVolcano: '🌋 星夜火山', storyIce: '❄️ 冰川时代', storyCanyon: '🌇 落日峡谷',
+            menuMood: '天色氛围',
+            menuStyle: '画面风格（参考低模微缩图鉴）',
+            styleClassic: '🎨 经典卡通', styleLowPoly: '💎 微缩低模', stylePastel: '🖌️ 绘本水彩',
+            styleShortClassic: '卡通', styleShortLowPoly: '低模', styleShortPastel: '水彩'
           }
         },
         en: {
@@ -3631,7 +3762,24 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
             installPwa: 'Install App (Offline PWA)',
             legendElev: '<span>Thin: 1x Step</span><span class="font-bold text-slate-900">Bold: 5x Index</span>',
             legendPrecip: '<span>Yellow: Rain Shadow</span><span class="font-bold text-sky-700">Blue: Heavy Rain</span>',
-            legendBiome: '<span>Yellow: Arid</span><span class="font-bold text-emerald-700">Green: Forest · White: Ice</span>'
+            legendBiome: '<span>Yellow: Arid</span><span class="font-bold text-emerald-700">Green: Forest · White: Ice</span>',
+            menuBtn: 'Menu',
+            menuSubtitle: 'Procedural 3D Cel-Shaded Geography Sandbox',
+            menuPlay: 'Enter Sandbox',
+            menuResume: 'Resume Sandbox',
+            menuPresets: 'Choose Starting Terrain',
+            menuQuality: 'Graphics & Performance Mode',
+            qualLow: '⚡ Fast', qualMed: '⚖️ Balanced', qualHigh: '✨ Ultra',
+            menuRandom: '🎲 Random', menuImportJson: '📂 Load Save', menuImportDem: '📥 DEM Map',
+            chkDayNight: '☀️ Day-Night',
+            todDawn: '🌅 Dawn', todNoon: '☀️ Noon', todDusk: '🌇 Dusk', todNight: '🌙 Night',
+            soundOn: 'Sound', soundOff: 'Muted',
+            menuSurprise: 'Surprise', menuStories: 'Starter Scenarios (Terrain + Climate + Sky)',
+            storyVolcano: '🌋 Night Volcano', storyIce: '❄️ Ice Age', storyCanyon: '🌇 Sunset Canyon',
+            menuMood: 'Sky Mood',
+            menuStyle: 'Art Style (Low-Poly Diorama & More)',
+            styleClassic: '🎨 Classic Toon', styleLowPoly: '💎 Low-Poly', stylePastel: '🖌️ Pastel',
+            styleShortClassic: 'Toon', styleShortLowPoly: 'Low-Poly', styleShortPastel: 'Pastel'
           }
         },
         ja: {
@@ -3685,12 +3833,29 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
             installPwa: 'ホーム画面に追加 (PWA)',
             legendElev: '<span>細線: 1x 間隔</span><span class="font-bold text-slate-900">太線: 5x 計曲線</span>',
             legendPrecip: '<span>黄: 雨陰乾燥</span><span class="font-bold text-sky-700">青: 多雨帯</span>',
-            legendBiome: '<span>黄: 乾燥帯</span><span class="font-bold text-emerald-700">緑: 森林 · 白: 氷河</span>'
+            legendBiome: '<span>黄: 乾燥帯</span><span class="font-bold text-emerald-700">緑: 森林 · 白: 氷河</span>',
+            menuBtn: 'メニュー',
+            menuSubtitle: '3D トゥーン地理・地球システムサンドボックス',
+            menuPlay: 'サンドボックスへ',
+            menuResume: '続きから再開',
+            menuPresets: '開始地形を選択',
+            menuQuality: '画質・パフォーマンス設定',
+            qualLow: '⚡ 軽量', qualMed: '⚖️ 標準', qualHigh: '✨ 高画質',
+            menuRandom: '🎲 ランダム', menuImportJson: '📂 読込', menuImportDem: '📥 高度図',
+            chkDayNight: '☀️ 昼夜変化',
+            todDawn: '🌅 朝', todNoon: '☀️ 昼', todDusk: '🌇 夕方', todNight: '🌙 夜',
+            soundOn: '効果音', soundOff: '消音',
+            menuSurprise: 'おまかせ', menuStories: 'おすすめシナリオ（地形＋気候＋空）',
+            storyVolcano: '🌋 星夜火山', storyIce: '❄️ 氷河期', storyCanyon: '🌇 夕暮れ渓谷',
+            menuMood: '空の雰囲気',
+            menuStyle: '画風スタイル（ジオラマ風など）',
+            styleClassic: '🎨 定番トゥーン', styleLowPoly: '💎 ローポリ模型', stylePastel: '🖌️ 絵本水彩',
+            styleShortClassic: '定番', styleShortLowPoly: 'ローポリ', styleShortPastel: '水彩'
           }
         }
       };
 
-      let currentLang = 'zh';
+      var currentLang = 'zh';
       try {
         const saved = localStorage.getItem('geotoon_lang');
         if (saved && I18N[saved]) {
@@ -3831,27 +3996,746 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
         if (legEl) {
           legEl.innerHTML = state.mapMode === 'elev' ? t.labels.legendElev : (state.mapMode === 'precip' ? t.labels.legendPrecip : t.labels.legendBiome);
         }
+        // Main Menu translations
+        const menuLangLbl = document.getElementById('menu-lang-label');
+        if (menuLangLbl) menuLangLbl.textContent = t.label;
+        const menuBtnEl = document.getElementById('btn-main-menu');
+        if (menuBtnEl) {
+          const sp = menuBtnEl.querySelectorAll('span');
+          if (sp.length >= 2) sp[1].textContent = t.labels.menuBtn;
+        }
+        const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+        setTxt('menu-subtitle', t.labels.menuSubtitle);
+        setTxt('menu-play-label', hasEnteredWorld ? t.labels.menuResume : t.labels.menuPlay);
+        setTxt('menu-presets-label', t.labels.menuPresets);
+        setTxt('menu-quality-label', t.labels.menuQuality);
+        setTxt('btn-menu-random', t.labels.menuRandom);
+        setTxt('btn-menu-import-json', t.labels.menuImportJson);
+        setTxt('btn-menu-import-dem', t.labels.menuImportDem);
+        document.querySelectorAll('.menu-preset-btn').forEach((btn) => {
+          const key = btn.dataset.preset;
+          if (t.presets[key]) btn.textContent = t.presets[key];
+        });
+        document.querySelectorAll('.quality-btn').forEach((btn) => {
+          const q = btn.dataset.quality;
+          if (q === 'low') btn.textContent = t.labels.qualLow;
+          else if (q === 'medium') btn.textContent = t.labels.qualMed;
+          else if (q === 'high') btn.textContent = t.labels.qualHigh;
+        });
+        const dnLbl = document.querySelector('label[for="chk-daynight"] span');
+        if (dnLbl) dnLbl.textContent = t.labels.chkDayNight;
+        document.querySelectorAll('.tod-preset-btn').forEach((btn) => {
+          const tod = Number(btn.dataset.tod);
+          if (tod < 9) btn.textContent = t.labels.todDawn;
+          else if (tod < 15) btn.textContent = t.labels.todNoon;
+          else if (tod < 20) btn.textContent = t.labels.todDusk;
+          else btn.textContent = t.labels.todNight;
+        });
+        setTxt('menu-surprise-label', t.labels.menuSurprise);
+        setTxt('menu-stories-label', t.labels.menuStories);
+        setTxt('menu-mood-label', t.labels.menuMood);
+        document.querySelectorAll('.menu-story-btn').forEach((btn) => {
+          const st = btn.dataset.story;
+          if (st === 'night-volcano') btn.textContent = t.labels.storyVolcano;
+          else if (st === 'ice-age') btn.textContent = t.labels.storyIce;
+          else if (st === 'golden-canyon') btn.textContent = t.labels.storyCanyon;
+        });
+        setTxt('menu-style-label', t.labels.menuStyle);
+        document.querySelectorAll('.art-style-btn').forEach((btn) => {
+          const st = btn.dataset.style;
+          if (st === 'classic') btn.textContent = t.labels.styleClassic;
+          else if (st === 'lowpoly') btn.textContent = t.labels.styleLowPoly;
+          else if (st === 'pastel') btn.textContent = t.labels.stylePastel;
+        });
+        if (typeof syncArtStyleUI === 'function') syncArtStyleUI();
+        if (typeof syncSoundUI === 'function') syncSoundUI();
+
         updateTreeInstances();
       }
 
-      document.getElementById('btn-lang').addEventListener('click', () => {
+      // ==========================================
+      // 11C. 画质与性能模式 + 主菜单控制
+      // ==========================================
+      const QUALITY_PRESETS = {
+        low:    { maxDpr: 1.0,  maxSubSteps: 2, map2dInterval: 0.45, windRatio: 0.45, cloudRatio: 0.50, rainRatio: 0.35 },
+        medium: { maxDpr: 1.35, maxSubSteps: 4, map2dInterval: 0.28, windRatio: 0.75, cloudRatio: 0.78, rainRatio: 0.65 },
+        high:   { maxDpr: 1.75, maxSubSteps: 6, map2dInterval: 0.22, windRatio: 1.00, cloudRatio: 1.00, rainRatio: 1.00 }
+      };
+      let currentQuality = window.innerWidth < 768 ? 'medium' : 'high';
+      try {
+        const savedQ = localStorage.getItem('geotoon_quality');
+        if (savedQ && QUALITY_PRESETS[savedQ]) currentQuality = savedQ;
+      } catch (e) {}
+
+      function applyQuality(mode) {
+        if (!QUALITY_PRESETS[mode]) return;
+        currentQuality = mode;
+        try { localStorage.setItem('geotoon_quality', mode); } catch (e) {}
+        const cfg = QUALITY_PRESETS[mode];
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, cfg.maxDpr));
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        activeWindCount = Math.max(16, Math.round(WIND_COUNT * cfg.windRatio));
+        activeCloudCount = Math.max(8, Math.round(CLOUD_COUNT * cfg.cloudRatio));
+        activeRainCount = Math.max(80, Math.round(RAIN_COUNT * cfg.rainRatio));
+        windInstanced.count = activeWindCount;
+        cloudInstanced.count = activeCloudCount;
+        cloudOutlines.count = activeCloudCount;
+        rainGeo.setDrawRange(0, activeRainCount * 2);
+        document.querySelectorAll('.quality-btn').forEach((btn) => {
+          btn.classList.toggle('active', btn.dataset.quality === mode);
+        });
+      }
+
+      let mainMenuOpen = true;
+      let hasEnteredWorld = false;
+      let _rafId = null;
+      const mainMenuOverlay = document.getElementById('main-menu-overlay');
+      const viewportEl = document.getElementById('viewport-container');
+      const pinLayerEl = document.getElementById('pin-labels-layer');
+      const menuChromeIds = ['settings-panel', 'contour-panel', 'status-bar', 'studio-dock'];
+      let savedMenuVisibility = { 'settings-panel': true, 'contour-panel': true, 'status-bar': true, 'studio-dock': true };
+
+      function startSimLoop() {
+        if (_rafId === null && !mainMenuOpen) {
+          lastTime = performance.now();
+          _rafId = requestAnimationFrame(animate);
+        }
+      }
+
+      function stopSimLoop() {
+        if (_rafId !== null) {
+          cancelAnimationFrame(_rafId);
+          _rafId = null;
+        }
+      }
+
+      function setMainMenu(open) {
+        mainMenuOpen = open;
+        const headerEl = document.querySelector('header');
+        if (open) {
+          stopSimLoop();
+          if (cleanMode) setCleanMode(false);
+          if (hasEnteredWorld) {
+            savedMenuVisibility = {};
+            menuChromeIds.forEach((id) => {
+              const el = document.getElementById(id);
+              if (el) savedMenuVisibility[id] = !el.classList.contains('hidden');
+            });
+          }
+          menuChromeIds.forEach((id) => {
+            const el = document.getElementById(id);
+            if (el) el.classList.add('hidden');
+          });
+          if (headerEl) headerEl.classList.add('hidden');
+          if (viewportEl) viewportEl.classList.add('hidden');
+          if (pinLayerEl) pinLayerEl.classList.add('hidden');
+          mainMenuOverlay.classList.remove('hidden');
+          const t = I18N[currentLang];
+          const playLbl = document.getElementById('menu-play-label');
+          if (playLbl && t) playLbl.textContent = hasEnteredWorld ? t.labels.menuResume : t.labels.menuPlay;
+          updateAmbientAudio();
+        } else {
+          hasEnteredWorld = true;
+          mainMenuOverlay.classList.add('hidden');
+          if (viewportEl) viewportEl.classList.remove('hidden');
+          if (pinLayerEl) pinLayerEl.classList.remove('hidden');
+          if (headerEl) headerEl.classList.remove('hidden');
+          if (savedMenuVisibility) {
+            menuChromeIds.forEach((id) => {
+              const el = document.getElementById(id);
+              if (el && savedMenuVisibility[id]) el.classList.remove('hidden');
+            });
+          }
+          camera.aspect = window.innerWidth / window.innerHeight;
+          camera.updateProjectionMatrix();
+          renderer.setSize(window.innerWidth, window.innerHeight);
+          if (contour2DDirty) render2DContours();
+          updatePinLabels();
+          renderer.render(scene, camera);
+          updateAmbientAudio();
+          startSimLoop();
+        }
+      }
+
+      const cycleLang = () => {
         const order = ['zh', 'en', 'ja'];
         const next = order[(order.indexOf(currentLang) + 1) % order.length];
         applyLanguage(next);
+      };
+      document.getElementById('btn-lang').addEventListener('click', cycleLang);
+      document.getElementById('btn-menu-lang').addEventListener('click', cycleLang);
+      document.getElementById('btn-main-menu').addEventListener('click', () => setMainMenu(true));
+      document.getElementById('btn-menu-play').addEventListener('click', () => { unlockAudio(); playSfx('ui'); setMainMenu(false); });
+
+      document.querySelectorAll('.menu-preset-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const preset = btn.dataset.preset;
+          document.querySelectorAll('.menu-preset-btn').forEach((b) => b.classList.toggle('active', b === btn));
+          playSfx('ui');
+          const panelBtn = document.querySelector(`.preset-btn[data-preset="${preset}"]`);
+          if (panelBtn) panelBtn.click();
+          updateMenuTelemetry();
+        });
       });
 
-      // Hook dynamic strings (compass, biomes, status range, veg coverage) to respect currentLang
-      applyLanguage(currentLang);
+      document.querySelectorAll('.quality-btn').forEach((btn) => {
+        btn.addEventListener('click', () => applyQuality(btn.dataset.quality));
+      });
 
-      requestAnimationFrame(animate);
+      function updateMenuTelemetry() {
+        const coordEl = document.getElementById('menu-telemetry-coord');
+        const elevEl = document.getElementById('menu-telemetry-elev');
+        if (coordEl) {
+          const lat = ((state.seed * 37) % 68) + 8;
+          const lon = ((state.seed * 73) % 165) + 10;
+          const ns = (state.seed % 2 === 0) ? 'N' : 'S';
+          const ew = (state.seed % 3 === 0) ? 'W' : 'E';
+          coordEl.textContent = `🧭 ${lat}°${ns} · ${lon}°${ew}  ·  #${state.seed}`;
+        }
+        if (elevEl) {
+          elevEl.textContent = `⛰️ ${Math.round(state.minElev)}m ~ ${Math.round(state.maxElev)}m`;
+        }
+      }
+
+      document.querySelectorAll('.menu-tod-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          playSfx('ui');
+          state.timeOfDay = parseFloat(btn.dataset.tod);
+          document.querySelectorAll('.menu-tod-btn').forEach((b) => b.classList.toggle('active', b === btn));
+          updateDayNightLighting();
+        });
+      });
+
+      document.querySelectorAll('.menu-story-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          playSfx('ui');
+          const st = btn.dataset.story;
+          document.querySelectorAll('.menu-story-btn').forEach((b) => b.classList.toggle('active', b === btn));
+          if (st === 'night-volcano') {
+            document.querySelector('.preset-btn[data-preset="volcano"]')?.click();
+            state.globalTemp = 24; state.timeOfDay = 22.5;
+          } else if (st === 'ice-age') {
+            document.querySelector('.preset-btn[data-preset="corridor"]')?.click();
+            state.globalTemp = -5; state.timeOfDay = 6.5;
+          } else if (st === 'golden-canyon') {
+            document.querySelector('.preset-btn[data-preset="canyon"]')?.click();
+            state.globalTemp = 28; state.timeOfDay = 17.8;
+          }
+          const slTemp = document.getElementById('slider-temp');
+          if (slTemp) { slTemp.value = state.globalTemp; slTemp.dispatchEvent(new Event('input')); }
+          document.querySelectorAll('.menu-preset-btn').forEach((b) => b.classList.toggle('active', b.dataset.preset === state.preset));
+          updateDayNightLighting();
+          updateMenuTelemetry();
+        });
+      });
+
+      document.getElementById('btn-menu-surprise').addEventListener('click', () => {
+        playSfx('pin');
+        const presets = ['archipelago', 'volcano', 'canyon', 'hills', 'corridor', 'rift'];
+        const pickP = presets[Math.floor(Math.random() * presets.length)];
+        const newSeed = Math.floor(Math.random() * 9000) + 100;
+        const tods = [6.2, 10.5, 14.0, 17.8, 22.5];
+        state.timeOfDay = tods[Math.floor(Math.random() * tods.length)];
+        state.seed = newSeed;
+        document.getElementById('seed-label').textContent = `Seed: ${newSeed}`;
+        document.querySelectorAll('.preset-btn').forEach((b) => b.classList.toggle('active', b.dataset.preset === pickP));
+        document.querySelectorAll('.menu-preset-btn').forEach((b) => b.classList.toggle('active', b.dataset.preset === pickP));
+        generateTerrain(newSeed, pickP);
+        updateDayNightLighting();
+        updateMenuTelemetry();
+      });
+
+      document.getElementById('btn-menu-random').addEventListener('click', () => {
+        playSfx('ui');
+        document.getElementById('btn-random').click();
+        updateMenuTelemetry();
+      });
+      document.getElementById('btn-menu-import-json').addEventListener('click', () => {
+        const inp = document.getElementById('input-import-json');
+        if (inp) {
+          inp.addEventListener('change', () => setMainMenu(false), { once: true });
+          inp.click();
+        }
+      });
+      document.getElementById('btn-menu-import-dem').addEventListener('click', () => {
+        const inp = document.getElementById('input-heightmap');
+        if (inp) {
+          inp.addEventListener('change', () => setMainMenu(false), { once: true });
+          inp.click();
+        }
+      });
+
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && document.activeElement.tagName !== 'INPUT') {
+          if (mainMenuOpen && hasEnteredWorld) setMainMenu(false);
+          else if (!mainMenuOpen) setMainMenu(true);
+        }
+      });
+
+      let artStyle = 'classic';
+      try {
+        const savedStyle = localStorage.getItem('geotoon_art_style');
+        if (savedStyle === 'classic' || savedStyle === 'lowpoly' || savedStyle === 'pastel') artStyle = savedStyle;
+      } catch (e) {}
+
+      function syncArtStyleUI() {
+        const t = (typeof I18N !== 'undefined' && I18N[currentLang]) ? I18N[currentLang] : null;
+        const ico = artStyle === 'lowpoly' ? '💎' : (artStyle === 'pastel' ? '🖌️' : '🎨');
+        const shortTxt = t
+          ? (artStyle === 'lowpoly' ? t.labels.styleShortLowPoly : (artStyle === 'pastel' ? t.labels.styleShortPastel : t.labels.styleShortClassic))
+          : (artStyle === 'lowpoly' ? '低模' : (artStyle === 'pastel' ? '水彩' : '卡通'));
+        const icoEl = document.getElementById('art-style-ico');
+        const lblEl = document.getElementById('art-style-label');
+        if (icoEl) icoEl.textContent = ico;
+        if (lblEl) lblEl.textContent = shortTxt;
+        document.querySelectorAll('.art-style-btn').forEach((b) => {
+          b.classList.toggle('active', b.dataset.style === artStyle);
+        });
+      }
+
+      function applyArtStyle(style) {
+        if (style !== 'classic' && style !== 'lowpoly' && style !== 'pastel') return;
+        artStyle = style;
+        try { localStorage.setItem('geotoon_art_style', style); } catch (e) {}
+        const val = style === 'lowpoly' ? 1.0 : (style === 'pastel' ? 2.0 : 0.0);
+        terrainUniforms.uArtStyle.value = val;
+        skirtUniforms.uArtStyle.value = val;
+        syncArtStyleUI();
+        if (typeof updateDayNightLighting === 'function') updateDayNightLighting();
+      }
+
+      document.querySelectorAll('.art-style-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          playSfx('ui');
+          applyArtStyle(btn.dataset.style);
+        });
+      });
+      const btnTopArtStyle = document.getElementById('btn-art-style');
+      if (btnTopArtStyle) {
+        btnTopArtStyle.addEventListener('click', () => {
+          playSfx('ui');
+          const order = ['classic', 'lowpoly', 'pastel'];
+          applyArtStyle(order[(order.indexOf(artStyle) + 1) % order.length]);
+        });
+      }
+
+      const _skyNight = new THREE.Color(0x0b132b);
+      const _skyDawn = new THREE.Color(0xfdba74);
+      const _skyDay = new THREE.Color(0xdbeafe);
+      const _skyDayLowPoly = new THREE.Color(0xebe6d5);
+      const _skyDayPastel = new THREE.Color(0xf4efe6);
+      const _skyDusk = new THREE.Color(0xf97316);
+      const _skyTmp = new THREE.Color();
+
+      const _sunDay = new THREE.Color(1.08, 1.05, 0.98);
+      const _sunGolden = new THREE.Color(1.14, 0.84, 0.60);
+      const _sunNight = new THREE.Color(0.56, 0.68, 0.95);
+      const _shadDay = new THREE.Color(0.75, 0.79, 0.90);
+      const _shadGolden = new THREE.Color(0.58, 0.48, 0.68);
+      const _shadNight = new THREE.Color(0.28, 0.34, 0.54);
+
+      let _lastClockStr = '';
+      const _valTodEl = document.getElementById('val-time-of-day');
+      const _sliderTodEl = document.getElementById('slider-time-of-day');
+      const _topDnIcoEl = document.getElementById('top-daynight-ico');
+      const _topDnLblEl = document.getElementById('top-daynight-label');
+      const _topDnBtnEl = document.getElementById('btn-top-daynight');
+      const _waterDay = new THREE.Color(1.0, 1.0, 1.0);
+      const _waterGolden = new THREE.Color(1.02, 0.82, 0.70);
+      const _waterNight = new THREE.Color(0.40, 0.50, 0.76);
+
+      function formatClock(hours) {
+        const h = ((hours % 24) + 24) % 24;
+        const hh = Math.floor(h);
+        const mm = Math.floor((h - hh) * 60);
+        return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+      }
+
+      function updateDayNightLighting() {
+        const h = ((state.timeOfDay % 24) + 24) % 24;
+        const phase = ((h - 6) / 24) * Math.PI * 2;
+        const sunY = Math.sin(phase);
+        const sunX = Math.cos(phase) * 0.88;
+        const sunZ = 0.42;
+
+        const orbR = 115;
+        sunOrbMesh.position.set(sunX * orbR, sunY * orbR, sunZ * orbR);
+        moonOrbMesh.position.set(-sunX * orbR, -sunY * orbR, -sunZ * orbR);
+        sunOrbMesh.visible = sunY > -0.15;
+        moonOrbMesh.visible = sunY < 0.15;
+
+        const dayWeight = Math.max(0, Math.min(1, (sunY + 0.08) / 0.38));
+        const goldenWeight = Math.exp(-Math.pow((sunY - 0.04) / 0.22, 2));
+        const nightWeight = 1 - dayWeight;
+
+        const daySkyCol = (artStyle === 'lowpoly') ? _skyDayLowPoly : (artStyle === 'pastel' ? _skyDayPastel : _skyDay);
+        if (sunY >= 0) {
+          _skyTmp.copy(daySkyCol).lerp(h < 12 ? _skyDawn : _skyDusk, goldenWeight * 0.72);
+        } else {
+          _skyTmp.copy(_skyNight).lerp(h < 12 ? _skyDawn : _skyDusk, goldenWeight * 0.65);
+        }
+        scene.background.copy(_skyTmp);
+
+        starsMat.opacity = Math.max(0, Math.min(0.95, (nightWeight - 0.25) / 0.65));
+        starsPoints.visible = starsMat.opacity > 0.02;
+
+        if (sunY > -0.05) {
+          terrainUniforms.uLightDir.value.set(sunX, Math.max(0.14, sunY), sunZ).normalize();
+        } else {
+          terrainUniforms.uLightDir.value.set(-sunX * 0.6, Math.max(0.32, -sunY * 0.85), -sunZ * 0.5).normalize();
+        }
+        dirLight.position.copy(terrainUniforms.uLightDir.value).multiplyScalar(42);
+
+        terrainUniforms.uSunTint.value.copy(_sunDay).lerp(_sunNight, nightWeight).lerp(_sunGolden, goldenWeight * 0.82);
+        terrainUniforms.uShadowTint.value.copy(_shadDay).lerp(_shadNight, nightWeight).lerp(_shadGolden, goldenWeight * 0.72);
+        waterUniforms.uSkyTint.value.copy(_waterDay).lerp(_waterNight, nightWeight).lerp(_waterGolden, goldenWeight * 0.68);
+
+        dirLight.color.copy(terrainUniforms.uSunTint.value);
+        dirLight.intensity = 0.42 + dayWeight * 0.52;
+        ambientLight.color.copy(terrainUniforms.uShadowTint.value).lerp(_waterDay, 0.35);
+        ambientLight.intensity = 0.36 + dayWeight * 0.24;
+
+        const clockStr = formatClock(h);
+        if (clockStr !== _lastClockStr) {
+          _lastClockStr = clockStr;
+          const ico = (h >= 5.5 && h < 8) ? '🌅' : (h >= 8 && h < 17) ? '☀️' : (h >= 17 && h < 19.5) ? '🌇' : '🌙';
+          if (_valTodEl) _valTodEl.textContent = `${clockStr} ${ico}`;
+          if (_sliderTodEl && Math.abs(parseFloat(_sliderTodEl.value) - h) > 0.12) _sliderTodEl.value = h.toFixed(2);
+          if (_topDnIcoEl) _topDnIcoEl.textContent = ico;
+          if (_topDnLblEl) _topDnLblEl.textContent = clockStr;
+        }
+        if (_topDnBtnEl) _topDnBtnEl.classList.toggle('active', state.dayNightAuto);
+        if (mainMenuOpen && mainMenuOverlay) {
+          mainMenuOverlay.style.background = nightWeight > 0.55
+            ? 'linear-gradient(135deg, #0f172a 0%, #1e1b4b 55%, #1e293b 100%)'
+            : (goldenWeight > 0.45
+              ? 'linear-gradient(135deg, #fef3c7 0%, #fed7aa 52%, #fecdd3 100%)'
+              : (artStyle === 'lowpoly'
+                ? 'linear-gradient(135deg, #f3efe2 0%, #e7e1cd 55%, #dbeafe 100%)'
+                : 'linear-gradient(135deg, #dbeafe 0%, #eff6ff 52%, #fef9c3 100%)'));
+        }
+      }
+
+      const chkDayNight = document.getElementById('chk-daynight');
+      const sliderTodEl = document.getElementById('slider-time-of-day');
+      const btnTopDayNight = document.getElementById('btn-top-daynight');
+
+      function setDayNightAuto(on) {
+        state.dayNightAuto = !!on;
+        if (chkDayNight) chkDayNight.checked = state.dayNightAuto;
+        if (btnTopDayNight) btnTopDayNight.classList.toggle('active', state.dayNightAuto);
+      }
+
+      if (chkDayNight) {
+        chkDayNight.addEventListener('change', (e) => setDayNightAuto(e.target.checked));
+      }
+      if (btnTopDayNight) {
+        btnTopDayNight.addEventListener('click', () => setDayNightAuto(!state.dayNightAuto));
+      }
+      if (sliderTodEl) {
+        sliderTodEl.addEventListener('input', (e) => {
+          state.timeOfDay = parseFloat(e.target.value);
+          updateDayNightLighting();
+        });
+      }
+      document.querySelectorAll('.tod-preset-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.timeOfDay = parseFloat(btn.dataset.tod);
+          updateDayNightLighting();
+        });
+      });
+
+      applyArtStyle(artStyle);
+      updateDayNightLighting();
+      applyQuality(currentQuality);
+      applyLanguage(currentLang);
+      updateMenuTelemetry();
+      setMainMenu(true);
+
+      // ==========================================
+      // 11D. 零资产 Web Audio 程序化音效引擎
+      // ==========================================
+      let soundEnabled = true;
+      try {
+        const savedSnd = localStorage.getItem('geotoon_sound');
+        if (savedSnd === '0') soundEnabled = false;
+      } catch (e) {}
+
+      let audioCtx = null;
+      let masterGain = null;
+      let noiseBuffer = null;
+      let windGain = null, windFilter = null;
+      let rainGain = null, rainFilter = null;
+      let waterGain = null, waterFilter = null;
+      const _sfxLastTime = {};
+
+      function initAudioEngine() {
+        if (audioCtx) return;
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        try {
+          audioCtx = new AC();
+          masterGain = audioCtx.createGain();
+          masterGain.gain.value = soundEnabled ? 0.55 : 0.0;
+          masterGain.connect(audioCtx.destination);
+
+          // 2-second reusable pink-ish noise buffer
+          const len = audioCtx.sampleRate * 2;
+          noiseBuffer = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+          const data = noiseBuffer.getChannelData(0);
+          let b0 = 0, b1 = 0, b2 = 0;
+          for (let i = 0; i < len; i++) {
+            const white = Math.random() * 2 - 1;
+            b0 = 0.997 * b0 + white * 0.029;
+            b1 = 0.985 * b1 + white * 0.032;
+            b2 = 0.950 * b2 + white * 0.048;
+            data[i] = Math.max(-1, Math.min(1, (b0 + b1 + b2 + white * 0.18) * 1.4));
+          }
+
+          const mkLoop = (type, freq, q) => {
+            const src = audioCtx.createBufferSource();
+            src.buffer = noiseBuffer;
+            src.loop = true;
+            const flt = audioCtx.createBiquadFilter();
+            flt.type = type;
+            flt.frequency.value = freq;
+            flt.Q.value = q;
+            const gn = audioCtx.createGain();
+            gn.gain.value = 0.0;
+            src.connect(flt);
+            flt.connect(gn);
+            gn.connect(masterGain);
+            src.start();
+            return { flt, gn };
+          };
+
+          const wLoop = mkLoop('bandpass', 420, 1.4);
+          windFilter = wLoop.flt; windGain = wLoop.gn;
+          const rLoop = mkLoop('bandpass', 2400, 0.8);
+          rainFilter = rLoop.flt; rainGain = rLoop.gn;
+          const aqLoop = mkLoop('lowpass', 580, 0.7);
+          waterFilter = aqLoop.flt; waterGain = aqLoop.gn;
+        } catch (e) {
+          audioCtx = null;
+        }
+      }
+
+      function unlockAudio() {
+        if (!soundEnabled) return;
+        initAudioEngine();
+        if (audioCtx && audioCtx.state === 'suspended') {
+          audioCtx.resume().catch(() => {});
+        }
+      }
+
+      window.addEventListener('pointerdown', unlockAudio, { passive: true });
+      window.addEventListener('keydown', unlockAudio, { passive: true });
+
+      function updateAmbientAudio() {
+        if (!audioCtx || audioCtx.state !== 'running') return;
+        const now = audioCtx.currentTime;
+        const activeWorld = soundEnabled && !mainMenuOpen && !document.hidden && state.timeScale > 0;
+        const wTarget = activeWorld && state.showWindAnim ? Math.min(0.08, 0.015 + state.windStrength * 0.024) : 0.0;
+        const rTarget = activeWorld && state.showWindAnim && state.showRainAnim ? Math.min(0.055, 0.012 + state.windStrength * 0.015) : 0.0;
+        const aqTarget = activeWorld && state.showWater ? 0.022 : 0.0;
+        windGain.gain.setTargetAtTime(wTarget, now, 0.25);
+        windFilter.frequency.setTargetAtTime(320 + state.windStrength * 140, now, 0.25);
+        rainGain.gain.setTargetAtTime(rTarget, now, 0.25);
+        waterGain.gain.setTargetAtTime(aqTarget, now, 0.30);
+      }
+
+      function playSfx(kind) {
+        if (!soundEnabled) return;
+        initAudioEngine();
+        if (!audioCtx) return;
+        if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+        const nowMs = performance.now();
+        const cooldown = (kind === 'plant') ? 95 : (kind === 'volcano') ? 140 : (kind === 'ui' || kind === 'pin') ? 35 : 115;
+        if (_sfxLastTime[kind] && nowMs - _sfxLastTime[kind] < cooldown) return;
+        _sfxLastTime[kind] = nowMs;
+
+        const t = audioCtx.currentTime;
+        if (kind === 'raise' || kind === 'lower' || kind === 'smooth' || kind === 'flatten') {
+          const osc = audioCtx.createOscillator();
+          const gn = audioCtx.createGain();
+          osc.type = 'triangle';
+          const baseF = kind === 'raise' ? 135 : (kind === 'lower' ? 95 : 175);
+          osc.frequency.setValueAtTime(baseF + Math.random() * 25, t);
+          osc.frequency.exponentialRampToValueAtTime(kind === 'raise' ? baseF * 1.35 : baseF * 0.72, t + 0.09);
+          gn.gain.setValueAtTime(0.09, t);
+          gn.gain.exponentialRampToValueAtTime(0.001, t + 0.10);
+          osc.connect(gn); gn.connect(masterGain);
+          osc.start(t); osc.stop(t + 0.11);
+        } else if (kind === 'volcano') {
+          const osc = audioCtx.createOscillator();
+          const gn = audioCtx.createGain();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(78 + Math.random() * 18, t);
+          osc.frequency.exponentialRampToValueAtTime(42, t + 0.18);
+          const flt = audioCtx.createBiquadFilter();
+          flt.type = 'lowpass'; flt.frequency.value = 260;
+          gn.gain.setValueAtTime(0.14, t);
+          gn.gain.exponentialRampToValueAtTime(0.001, t + 0.20);
+          osc.connect(flt); flt.connect(gn); gn.connect(masterGain);
+          osc.start(t); osc.stop(t + 0.21);
+        } else if (kind === 'plant') {
+          const notes = [523.25, 587.33, 659.25, 783.99, 880.0];
+          const f = notes[Math.floor(Math.random() * notes.length)];
+          const osc = audioCtx.createOscillator();
+          const gn = audioCtx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(f, t);
+          osc.frequency.exponentialRampToValueAtTime(f * 1.12, t + 0.07);
+          gn.gain.setValueAtTime(0.10, t);
+          gn.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+          osc.connect(gn); gn.connect(masterGain);
+          osc.start(t); osc.stop(t + 0.15);
+        } else if (kind === 'clear-veg') {
+          if (!noiseBuffer) return;
+          const src = audioCtx.createBufferSource();
+          src.buffer = noiseBuffer;
+          const flt = audioCtx.createBiquadFilter();
+          flt.type = 'bandpass'; flt.frequency.value = 1100; flt.Q.value = 1.6;
+          const gn = audioCtx.createGain();
+          gn.gain.setValueAtTime(0.11, t);
+          gn.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
+          src.connect(flt); flt.connect(gn); gn.connect(masterGain);
+          src.start(t, Math.random(), 0.09);
+        } else if (kind === 'rain' || kind === 'lake' || kind === 'water') {
+          const osc = audioCtx.createOscillator();
+          const gn = audioCtx.createGain();
+          osc.type = 'sine';
+          const f0 = kind === 'lake' ? 280 : 420 + Math.random() * 140;
+          osc.frequency.setValueAtTime(f0, t);
+          osc.frequency.exponentialRampToValueAtTime(f0 * 1.75, t + 0.09);
+          gn.gain.setValueAtTime(0.11, t);
+          gn.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+          osc.connect(gn); gn.connect(masterGain);
+          osc.start(t); osc.stop(t + 0.12);
+        } else if (kind === 'tectonic' || kind === 'storm') {
+          if (noiseBuffer) {
+            const src = audioCtx.createBufferSource();
+            src.buffer = noiseBuffer;
+            const flt = audioCtx.createBiquadFilter();
+            flt.type = 'lowpass'; flt.frequency.value = kind === 'storm' ? 950 : 240;
+            const gn = audioCtx.createGain();
+            gn.gain.setValueAtTime(0.24, t);
+            gn.gain.exponentialRampToValueAtTime(0.001, t + 0.55);
+            src.connect(flt); flt.connect(gn); gn.connect(masterGain);
+            src.start(t, 0, 0.58);
+          }
+          const osc = audioCtx.createOscillator();
+          const gn = audioCtx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(kind === 'storm' ? 110 : 85, t);
+          osc.frequency.exponentialRampToValueAtTime(34, t + 0.45);
+          gn.gain.setValueAtTime(0.22, t);
+          gn.gain.exponentialRampToValueAtTime(0.001, t + 0.48);
+          osc.connect(gn); gn.connect(masterGain);
+          osc.start(t); osc.stop(t + 0.50);
+        } else if (kind === 'pin') {
+          const osc = audioCtx.createOscillator();
+          const gn = audioCtx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(660, t);
+          osc.frequency.exponentialRampToValueAtTime(990, t + 0.08);
+          gn.gain.setValueAtTime(0.12, t);
+          gn.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+          osc.connect(gn); gn.connect(masterGain);
+          osc.start(t); osc.stop(t + 0.13);
+        } else {
+          // Soft UI click
+          const osc = audioCtx.createOscillator();
+          const gn = audioCtx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(520, t);
+          osc.frequency.exponentialRampToValueAtTime(740, t + 0.04);
+          gn.gain.setValueAtTime(0.07, t);
+          gn.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+          osc.connect(gn); gn.connect(masterGain);
+          osc.start(t); osc.stop(t + 0.06);
+        }
+      }
+
+      function syncSoundUI() {
+        const t = (typeof I18N !== 'undefined' && I18N[currentLang]) ? I18N[currentLang] : null;
+        const ico = soundEnabled ? '🔊' : '🔇';
+        const lbl = t ? (soundEnabled ? t.labels.soundOn : t.labels.soundOff) : (soundEnabled ? '音效' : '静音');
+        const btnTop = document.getElementById('btn-sound');
+        const icoTop = document.getElementById('sound-ico');
+        const lblTop = document.getElementById('sound-label');
+        const icoMenu = document.getElementById('menu-sound-ico');
+        if (icoTop) icoTop.textContent = ico;
+        if (lblTop) lblTop.textContent = lbl;
+        if (btnTop) btnTop.classList.toggle('active', soundEnabled);
+        if (icoMenu) icoMenu.textContent = ico;
+        if (masterGain && audioCtx) {
+          masterGain.gain.setTargetAtTime(soundEnabled ? 0.55 : 0.0, audioCtx.currentTime, 0.05);
+        }
+      }
+
+      function toggleSound() {
+        soundEnabled = !soundEnabled;
+        try { localStorage.setItem('geotoon_sound', soundEnabled ? '1' : '0'); } catch (e) {}
+        if (soundEnabled) unlockAudio();
+        syncSoundUI();
+        updateAmbientAudio();
+        if (soundEnabled) playSfx('ui');
+      }
+
+      const btnSoundTop = document.getElementById('btn-sound');
+      const btnSoundMenu = document.getElementById('btn-menu-sound');
+      if (btnSoundTop) btnSoundTop.addEventListener('click', toggleSound);
+      if (btnSoundMenu) btnSoundMenu.addEventListener('click', toggleSound);
+
+      // ==========================================
+      // 12. 高性能主渲染循环
+      // ==========================================
+      let lastTime = performance.now();
+      let erosionAccum = 0;
+      let ecoAccum = 0;
+      let map2dAccum = 0;
+      let fpsFrames = 0;
+      let fpsAccum = 0;
+      const statFpsEl = document.getElementById('stat-fps');
+
+      function animate(now) {
+        if (mainMenuOpen) {
+          _rafId = null;
+          return;
+        }
+        _rafId = requestAnimationFrame(animate);
+        if (document.hidden) {
+          lastTime = now;
+          return;
+        }
         const rawDt = Math.min(0.05, (now - lastTime) / 1000 || 0.016);
         lastTime = now;
-        const simDt = rawDt * state.timeScale;
 
+        fpsFrames++;
+        fpsAccum += rawDt;
+        if (fpsAccum >= 0.5) {
+          if (statFpsEl) {
+            statFpsEl.textContent = `${Math.round(fpsFrames / fpsAccum)} FPS`;
+          }
+          updateAmbientAudio();
+          fpsFrames = 0;
+          fpsAccum = 0;
+        }
+
+        const qCfg = QUALITY_PRESETS[currentQuality] || QUALITY_PRESETS.high;
+
+        if (state.dayNightAuto && state.timeScale > 0) {
+          state.timeOfDay = (state.timeOfDay + rawDt * 0.75 * Math.max(0.5, state.timeScale)) % 24;
+          updateDayNightLighting();
+        }
+
+        const simDt = rawDt * state.timeScale;
         const animStep = rawDt * Math.max(0.3, state.timeScale);
         waterUniforms.uTime.value += animStep;
         dynWaterUniforms.uTime.value += animStep;
         terrainUniforms.uTime.value += animStep;
+
         const visualDt = state.timeScale === 0 ? 0 : rawDt * Math.max(0.35, state.timeScale);
         updateWindParticles(visualDt);
         updateClouds(visualDt);
@@ -3859,14 +4743,18 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
 
         if (simDt > 0) {
           stepLavaAndGlaciers(simDt);
-          const subSteps = Math.max(1, Math.min(6, Math.ceil(state.timeScale * 1.5)));
+          const subSteps = Math.max(1, Math.min(qCfg.maxSubSteps, Math.ceil(state.timeScale * 1.5)));
           let movedWater = false;
           for (let sIdx = 0; sIdx < subSteps; sIdx++) {
-            if (stepDynamicWater(simDt * 4.5 / subSteps)) movedWater = true;
+            if (stepDynamicWater(simDt * 4.5 / subSteps, true)) movedWater = true;
           }
           if (movedWater) {
+            const dynAttr = terrainGeo.attributes.aDynWater;
+            dynAttr.array.set(state.waterDepth);
+            dynAttr.needsUpdate = true;
+            updateDynWaterMesh();
             map2dAccum += rawDt;
-            if (map2dAccum > 0.22) {
+            if (map2dAccum > qCfg.map2dInterval) {
               map2dAccum = 0;
               render2DContours();
             }
@@ -3893,7 +4781,7 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
         updatePinLabels();
         renderer.render(scene, camera);
       }
-      requestAnimationFrame(animate);
+      if (!mainMenuOpen) startSimLoop();
 
       // ==========================================
       // 12. PWA 离线缓存注册与主屏幕安装引导

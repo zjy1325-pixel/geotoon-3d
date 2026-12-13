@@ -34,32 +34,79 @@
       touch-action: none;
     }
     .cartoon-panel {
-      background: rgba(255, 255, 255, 0.94);
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(248, 250, 252, 0.91) 100%);
       border: 2px solid #0f172a;
-      box-shadow: 4px 4px 0px #0f172a;
-      backdrop-filter: blur(8px);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 12px 28px -8px rgba(15, 23, 42, 0.18), 3px 3px 0px #0f172a;
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
     }
     .cartoon-btn {
-      border: 2px solid #0f172a;
-      box-shadow: 2px 2px 0px #0f172a;
-      transition: transform 0.1s ease, box-shadow 0.1s ease, background-color 0.15s ease;
+      border: 1.75px solid #0f172a;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), 2px 2px 0px #0f172a;
+      transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.14s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.15s ease, filter 0.15s ease;
     }
     .cartoon-btn:hover {
-      transform: translate(-1px, -1px);
-      box-shadow: 3px 3px 0px #0f172a;
+      transform: translate(-1px, -1.5px);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 3px 3px 0px #0f172a;
     }
     .cartoon-btn:active {
       transform: translate(1px, 1px);
       box-shadow: 1px 1px 0px #0f172a;
     }
     .cartoon-btn.active {
-      background-color: #facc15;
+      background: linear-gradient(180deg, #fde047 0%, #facc15 100%);
       color: #0f172a;
       font-weight: 700;
     }
     input[type="range"] {
-      accent-color: #0f172a;
+      -webkit-appearance: none;
+      appearance: none;
+      height: 6px;
+      border-radius: 999px;
+      background: #e2e8f0;
+      border: 1px solid #cbd5e1;
       cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 999px;
+      background: #ffffff;
+      border: 2px solid #0f172a;
+      box-shadow: 1px 1px 0px #0f172a;
+      transition: transform 0.12s ease;
+    }
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.14);
+      background: #fef08a;
+    }
+    input[type="range"]::-moz-range-thumb {
+      width: 14px;
+      height: 14px;
+      border-radius: 999px;
+      background: #ffffff;
+      border: 2px solid #0f172a;
+      box-shadow: 1px 1px 0px #0f172a;
+    }
+    .cartoon-panel::-webkit-scrollbar {
+      width: 5px;
+      height: 5px;
+    }
+    .cartoon-panel::-webkit-scrollbar-thumb {
+      background: rgba(15, 23, 42, 0.22);
+      border-radius: 999px;
+    }
+    .font-mono {
+      font-variant-numeric: tabular-nums;
+    }
+    @keyframes menuPop {
+      from { opacity: 0; transform: translateY(8px) scale(0.97); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .menu-card-anim {
+      animation: menuPop 0.24s cubic-bezier(0.22, 1, 0.36, 1);
     }
     .no-scrollbar::-webkit-scrollbar {
       display: none;
@@ -80,10 +127,10 @@
 </head>
 <body class="text-slate-900">
 <!-- 3D Viewport -->
-  <div id="viewport-container"></div>
+  <div id="viewport-container" class="hidden"></div>
 
   <!-- 3D Pin Floating Labels Overlay -->
-  <div id="pin-labels-layer" class="fixed inset-0 z-10 pointer-events-none overflow-hidden"></div>
+  <div id="pin-labels-layer" class="hidden fixed inset-0 z-10 pointer-events-none overflow-hidden"></div>
 
   <!-- 9:16 Portrait Recording Frame Overlay -->
   <div id="portrait-frame-overlay" class="fixed inset-0 z-15 pointer-events-none hidden flex items-center justify-center">
@@ -103,13 +150,124 @@
     👁️ 退出纯净录屏 (H)
   </button>
 
+  <!-- Main Menu Overlay -->
+  <div id="main-menu-overlay" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-gradient-to-br from-sky-100 via-blue-50 to-amber-50 transition-colors duration-300">
+    <div class="cartoon-panel menu-card-anim w-full max-w-md rounded-3xl p-5 sm:p-6 space-y-3.5 max-h-[92vh] overflow-y-auto">
+      <div class="flex items-start justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <div class="w-12 h-12 rounded-2xl border-2 border-slate-900 bg-sky-200 flex items-center justify-center shrink-0 shadow-[2px_2px_0_#1e293b] overflow-hidden">
+            <svg viewBox="0 0 64 64" class="w-10 h-10" aria-hidden="true">
+              <polygon points="32,12 52,32 32,48 12,32" fill="#38bdf8" stroke="#0f172a" stroke-width="3" stroke-linejoin="round"/>
+              <polygon points="12,32 32,48 32,56 12,40" fill="#785a46" stroke="#0f172a" stroke-width="3" stroke-linejoin="round"/>
+              <polygon points="52,32 32,48 32,56 52,40" fill="#475569" stroke="#0f172a" stroke-width="3" stroke-linejoin="round"/>
+              <polygon points="32,10 43,34 21,34" fill="#16a34a" stroke="#0f172a" stroke-width="3" stroke-linejoin="round"/>
+              <polygon points="32,10 36.5,20 27.5,20" fill="#ffffff" stroke="#0f172a" stroke-width="2" stroke-linejoin="round"/>
+            </svg>
+          </div>
+          <div>
+            <div class="flex items-center gap-2">
+              <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 leading-tight">GeoToon-3D</h1>
+              <span class="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-full bg-sky-100 text-sky-800 border border-slate-900">v1.3</span>
+            </div>
+            <p id="menu-subtitle" class="text-xs font-medium text-slate-600 mt-0.5">3D 卡通地理与地球系统演化沙盘</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button id="btn-menu-sound" class="cartoon-btn rounded-lg px-2 py-1 text-xs font-bold bg-emerald-100 hover:bg-emerald-200 flex items-center gap-1" title="Sound Effects">
+            <span id="menu-sound-ico">🔊</span>
+          </button>
+          <button id="btn-menu-lang" class="cartoon-btn rounded-lg px-2 py-1 text-xs font-bold bg-violet-100 hover:bg-violet-200 flex items-center gap-1" title="Switch Language">
+            <span>🌐</span><span id="menu-lang-label">中文</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Live World Telemetry Strip -->
+      <div class="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-100/90 border border-slate-900/20 text-[11px] font-mono text-slate-700">
+        <span id="menu-telemetry-coord" class="truncate">🧭 24°N · 118°E</span>
+        <span id="menu-telemetry-elev" class="font-bold text-slate-900 shrink-0">⛰️ -24m ~ 42m</span>
+      </div>
+
+      <!-- Primary CTA + Surprise Me -->
+      <div class="flex gap-2">
+        <button id="btn-menu-play" class="cartoon-btn flex-1 py-3 px-4 rounded-2xl text-sm sm:text-base font-extrabold bg-gradient-to-b from-emerald-300 to-emerald-400 hover:from-emerald-200 hover:to-emerald-300 text-slate-900 flex items-center justify-center gap-2 tracking-wide">
+          <span>▶</span><span id="menu-play-label">进入沙盘</span>
+        </button>
+        <button id="btn-menu-surprise" class="cartoon-btn px-3.5 py-3 rounded-2xl text-xs font-extrabold bg-gradient-to-b from-amber-200 to-amber-300 hover:from-amber-100 hover:to-amber-200 text-slate-900 flex items-center justify-center gap-1 shrink-0" title="随机组合地貌、气候与天色灵感">
+          <span>✨</span><span id="menu-surprise-label">灵感</span>
+        </button>
+      </div>
+
+      <!-- Creative Inspiration Scenarios -->
+      <div>
+        <div id="menu-stories-label" class="text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">创意开局剧本（一键切换地貌+气候+天色）</div>
+        <div class="grid grid-cols-3 gap-1.5">
+          <button data-story="night-volcano" class="menu-story-btn cartoon-btn rounded-xl py-1.5 px-2 text-[11px] font-bold bg-rose-50 hover:bg-rose-100 text-rose-900 text-center">🌋 星夜火山</button>
+          <button data-story="ice-age" class="menu-story-btn cartoon-btn rounded-xl py-1.5 px-2 text-[11px] font-bold bg-cyan-50 hover:bg-cyan-100 text-cyan-900 text-center">❄️ 冰川时代</button>
+          <button data-story="golden-canyon" class="menu-story-btn cartoon-btn rounded-xl py-1.5 px-2 text-[11px] font-bold bg-amber-50 hover:bg-amber-100 text-amber-900 text-center">🌇 落日峡谷</button>
+        </div>
+      </div>
+
+      <!-- Terrain Presets -->
+      <div>
+        <div id="menu-presets-label" class="text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">选择起始地貌</div>
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+          <button data-preset="archipelago" class="menu-preset-btn cartoon-btn active rounded-lg py-1.5 px-2 text-xs bg-white font-semibold">🏝️ 群岛山脉</button>
+          <button data-preset="volcano" class="menu-preset-btn cartoon-btn rounded-lg py-1.5 px-2 text-xs bg-white font-semibold">🌋 孤峰火山</button>
+          <button data-preset="canyon" class="menu-preset-btn cartoon-btn rounded-lg py-1.5 px-2 text-xs bg-white font-semibold">🏜️ 峡谷盆地</button>
+          <button data-preset="hills" class="menu-preset-btn cartoon-btn rounded-lg py-1.5 px-2 text-xs bg-white font-semibold">🌿 丘陵平原</button>
+          <button data-preset="corridor" class="menu-preset-btn cartoon-btn rounded-lg py-1.5 px-2 text-xs bg-white font-semibold">🏔️ 河西走廊</button>
+          <button data-preset="rift" class="menu-preset-btn cartoon-btn rounded-lg py-1.5 px-2 text-xs bg-white font-semibold">⚡ 东非裂谷</button>
+        </div>
+      </div>
+
+      <!-- Art Style Selector -->
+      <div>
+        <div id="menu-style-label" class="text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">画面风格（参考低模微缩图鉴）</div>
+        <div class="grid grid-cols-3 gap-1.5">
+          <button data-style="classic" class="art-style-btn cartoon-btn active rounded-xl py-1.5 px-2 text-xs bg-white font-semibold">🎨 经典卡通</button>
+          <button data-style="lowpoly" class="art-style-btn cartoon-btn rounded-xl py-1.5 px-2 text-xs bg-white font-semibold">💎 微缩低模</button>
+          <button data-style="pastel" class="art-style-btn cartoon-btn rounded-xl py-1.5 px-2 text-xs bg-white font-semibold">🖌️ 绘本水彩</button>
+        </div>
+      </div>
+
+      <!-- Atmosphere Time-of-Day + Quality -->
+      <div class="grid grid-cols-2 gap-2">
+        <div>
+          <div id="menu-mood-label" class="text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">天色氛围</div>
+          <div class="grid grid-cols-4 gap-1">
+            <button data-tod="6.2" class="menu-tod-btn cartoon-btn rounded-lg py-1 text-xs bg-amber-50 hover:bg-amber-100" title="黎明">🌅</button>
+            <button data-tod="10.5" class="menu-tod-btn cartoon-btn active rounded-lg py-1 text-xs bg-sky-50 hover:bg-sky-100" title="正午">☀️</button>
+            <button data-tod="17.8" class="menu-tod-btn cartoon-btn rounded-lg py-1 text-xs bg-orange-50 hover:bg-orange-100" title="黄昏">🌇</button>
+            <button data-tod="22.5" class="menu-tod-btn cartoon-btn rounded-lg py-1 text-xs bg-indigo-50 hover:bg-indigo-100" title="夜晚">🌙</button>
+          </div>
+        </div>
+        <div>
+          <div id="menu-quality-label" class="text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">画质与性能</div>
+          <div class="grid grid-cols-3 gap-1">
+            <button data-quality="low" class="quality-btn cartoon-btn rounded-lg py-1 text-[11px] bg-white font-semibold">⚡ 流畅</button>
+            <button data-quality="medium" class="quality-btn cartoon-btn rounded-lg py-1 text-[11px] bg-white font-semibold">⚖️ 均衡</button>
+            <button data-quality="high" class="quality-btn cartoon-btn active rounded-lg py-1 text-[11px] bg-white font-semibold">✨ 极致</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-3 gap-1.5 pt-2 border-t-2 border-slate-200">
+        <button id="btn-menu-random" class="cartoon-btn rounded-lg py-1.5 px-2 text-[11px] font-semibold bg-amber-100 hover:bg-amber-200">🎲 随机地形</button>
+        <button id="btn-menu-import-json" class="cartoon-btn rounded-lg py-1.5 px-2 text-[11px] font-semibold bg-slate-100 hover:bg-slate-200">📂 导入存档</button>
+        <button id="btn-menu-import-dem" class="cartoon-btn rounded-lg py-1.5 px-2 text-[11px] font-semibold bg-sky-100 hover:bg-sky-200">📥 高度图</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Top Toolbar -->
-  <header class="fixed top-3 left-3 right-3 z-30 flex items-center justify-between gap-2 pointer-events-none">
+  <header class="hidden fixed top-3 left-3 right-3 z-30 flex items-center justify-between gap-2 pointer-events-none">
     <!-- Brand + Tool Modes + Window Toggles (single scrollable row) -->
     <div class="cartoon-panel rounded-xl px-2 py-1.5 flex items-center gap-1 pointer-events-auto overflow-x-auto no-scrollbar max-w-full">
-      <div class="flex items-center gap-1.5 pr-2 border-r-2 border-slate-200 shrink-0">
-        <span class="text-lg leading-none">🌍</span>
-        <span class="font-bold text-sm tracking-tight hidden 2xl:inline">GeoToon-3D</span>
+      <div class="flex items-center gap-1 pr-1.5 border-r-2 border-slate-200 shrink-0">
+        <button id="btn-main-menu" class="cartoon-btn rounded-lg px-1.5 py-1 text-[11px] font-bold bg-sky-100 hover:bg-sky-200 flex items-center gap-1" title="主菜单 (Esc)">
+          <span>🏠</span><span class="hidden sm:inline">菜单</span>
+        </button>
       </div>
 
       <div class="flex items-center gap-1 shrink-0" role="group" aria-label="编辑工具">
@@ -179,6 +337,9 @@
         <button id="btn-top-timescale" class="cartoon-btn rounded-lg px-1.5 py-1 text-[11px] font-bold bg-amber-100 hover:bg-amber-200 flex items-center gap-1" title="点击切换模拟时间倍率">
           <span>⏱️</span><span id="top-timescale-label">1x</span>
         </button>
+        <button id="btn-top-daynight" class="cartoon-btn rounded-lg px-1.5 py-1 text-[11px] font-bold bg-indigo-100 hover:bg-indigo-200 flex items-center gap-1" title="开启/暂停昼夜交替">
+          <span id="top-daynight-ico">☀️</span><span id="top-daynight-label">10:30</span>
+        </button>
       </div>
 
       <div class="pl-1.5 border-l-2 border-slate-200 flex items-center gap-1 shrink-0">
@@ -187,6 +348,12 @@
         </button>
         <button id="btn-toggle-2d" class="cartoon-btn active rounded-lg px-1.5 py-1 text-[11px] font-semibold bg-white flex items-center gap-1" title="显示/隐藏右侧总地图">
           <span>🗺️</span><span class="hidden sm:inline">总地图</span>
+        </button>
+        <button id="btn-art-style" class="cartoon-btn rounded-lg px-1.5 py-1 text-[11px] font-bold bg-rose-100 hover:bg-rose-200 flex items-center gap-1" title="切换画风">
+          <span id="art-style-ico">🎨</span><span id="art-style-label" class="hidden sm:inline">卡通</span>
+        </button>
+        <button id="btn-sound" class="cartoon-btn active rounded-lg px-1.5 py-1 text-[11px] font-bold bg-emerald-100 hover:bg-emerald-200 flex items-center gap-1" title="开启/静音音效">
+          <span id="sound-ico">🔊</span><span id="sound-label" class="hidden sm:inline">音效</span>
         </button>
         <button id="btn-lang" class="cartoon-btn rounded-lg px-1.5 py-1 text-[11px] font-bold bg-violet-100 hover:bg-violet-200 flex items-center gap-1" title="切换语言 / Switch Language">
           <span>🌐</span><span id="lang-label">中文</span>
@@ -290,6 +457,24 @@
         <span id="val-melt" class="font-mono font-semibold text-cyan-700">1.0x</span>
       </div>
       <input id="slider-melt" type="range" min="0" max="2.5" step="0.1" value="1.0" class="w-full h-1.5 bg-slate-200 rounded-lg" />
+
+      <!-- Day-Night Cycle -->
+      <div class="pt-1.5 border-t border-slate-200/80 space-y-1.5">
+        <div class="flex items-center justify-between text-xs">
+          <label for="chk-daynight" class="font-bold text-indigo-700 cursor-pointer flex items-center gap-1.5">
+            <input id="chk-daynight" type="checkbox" class="w-3.5 h-3.5 accent-indigo-600 rounded cursor-pointer" />
+            <span>☀️ 昼夜交替</span>
+          </label>
+          <span id="val-time-of-day" class="font-mono font-semibold text-indigo-700">10:30</span>
+        </div>
+        <input id="slider-time-of-day" type="range" min="0" max="23.75" step="0.25" value="10.5" class="w-full h-1.5 bg-slate-200 rounded-lg" />
+        <div class="grid grid-cols-4 gap-1">
+          <button data-tod="6" class="tod-preset-btn cartoon-btn rounded-md py-0.5 text-[10px] font-semibold bg-amber-50 hover:bg-amber-100">🌅 黎明</button>
+          <button data-tod="12" class="tod-preset-btn cartoon-btn rounded-md py-0.5 text-[10px] font-semibold bg-sky-50 hover:bg-sky-100">☀️ 正午</button>
+          <button data-tod="18" class="tod-preset-btn cartoon-btn rounded-md py-0.5 text-[10px] font-semibold bg-orange-50 hover:bg-orange-100">🌇 黄昏</button>
+          <button data-tod="22.5" class="tod-preset-btn cartoon-btn rounded-md py-0.5 text-[10px] font-semibold bg-indigo-50 hover:bg-indigo-100">🌙 夜晚</button>
+        </div>
+      </div>
     </div>
 
     <!-- Monsoon & Precipitation Settings -->
@@ -399,6 +584,8 @@
       <span id="stat-range" class="font-mono font-semibold text-slate-800">海拔: -10m ~ +85m</span>
       <span class="text-slate-300">|</span>
       <span id="stat-cursor" class="font-mono font-semibold text-sky-700">指针: --</span>
+      <span class="text-slate-300">|</span>
+      <span id="stat-fps" class="font-mono font-semibold text-emerald-700">60 FPS</span>
       <span class="hidden xl:inline text-slate-300">|</span>
       <span class="hidden xl:inline text-slate-500">左键操作 · 右键旋转 · 滚轮缩放</span>
     </div>
