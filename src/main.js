@@ -3768,7 +3768,7 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
             menuPlay: 'Enter Sandbox',
             menuResume: 'Resume Sandbox',
             menuPresets: 'Choose Starting Terrain',
-            menuQuality: 'Graphics & Performance Mode',
+            menuQuality: 'Quality Mode',
             qualLow: '⚡ Fast', qualMed: '⚖️ Balanced', qualHigh: '✨ Ultra',
             menuRandom: '🎲 Random', menuImportJson: '📂 Load Save', menuImportDem: '📥 DEM Map',
             chkDayNight: '☀️ Day-Night',
@@ -4455,14 +4455,14 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
       // ==========================================
       // 11D. 零资产 Web Audio 程序化音效引擎
       // ==========================================
-      let soundEnabled = true;
+      var soundEnabled = true;
       try {
         const savedSnd = localStorage.getItem('geotoon_sound');
         if (savedSnd === '0') soundEnabled = false;
       } catch (e) {}
 
-      let audioCtx = null;
-      let masterGain = null;
+      var audioCtx = null;
+      var masterGain = null;
       let noiseBuffer = null;
       let windGain = null, windFilter = null;
       let rainGain = null, rainFilter = null;
@@ -4687,6 +4687,7 @@ void applyTectonicFolding; void applyTectonicFaulting; void classifyCellBiome; v
       const btnSoundMenu = document.getElementById('btn-menu-sound');
       if (btnSoundTop) btnSoundTop.addEventListener('click', toggleSound);
       if (btnSoundMenu) btnSoundMenu.addEventListener('click', toggleSound);
+      syncSoundUI();
 
       // ==========================================
       // 12. 高性能主渲染循环

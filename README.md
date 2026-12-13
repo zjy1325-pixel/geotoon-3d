@@ -1,7 +1,7 @@
 <div align="center">
   <img src="./icons/icon-192.png" width="88" height="88" alt="GeoToon-3D Icon" />
   <h1>GeoToon-3D</h1>
-  <p><a href="./README.zh-CN.md">简体中文</a></p>
+  <p><strong>🌐 Live App:</strong> <a href="https://geotoon3d.dpdns.org">https://geotoon3d.dpdns.org</a> · <a href="./README.zh-CN.md">简体中文</a></p>
 </div>
 
 **GeoToon-3D** is a zero-asset, procedural 3D cel-shaded geography sandbox & Earth-system simulator built with **Three.js + ES Modules**, combining interactive terrain tectonics, climate/hydrology evolution, and geography storytelling.

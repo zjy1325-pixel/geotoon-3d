@@ -1,7 +1,7 @@
 <div align="center">
   <img src="./icons/icon-192.png" width="88" height="88" alt="GeoToon-3D 图标" />
   <h1>GeoToon-3D（地理沙盘）</h1>
-  <p><a href="./README.md">English</a></p>
+  <p><strong>🌐 在线体验:</strong> <a href="https://geotoon3d.dpdns.org">https://geotoon3d.dpdns.org</a> · <a href="./README.md">English</a></p>
 </div>
 
 **GeoToon-3D** 是一个零外部资产、纯程序化生成的 **3D 卡通描边交互式地理与地球系统演化沙盘**（基于 **Three.js + 原生 ES Modules**），集成了板块火山地质、季风冰川水文模拟、昼夜交替与科普视频推演工作室。
